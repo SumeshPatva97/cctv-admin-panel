@@ -124,13 +124,14 @@ export const handlers = [
       const currentPassword = validator.string('currentPassword');
       const newPassword = validator.string('newPassword');
       passwordPolicy(validator, 'newPassword', newPassword);
-      if (currentPassword !== undefined && currentPassword !== user.password) {
-        validator.fail('currentPassword', 'Current password is incorrect');
-      }
       if (newPassword !== undefined && newPassword === currentPassword) {
         validator.fail('newPassword', 'New password must be different from the current password');
       }
       validator.assert();
+      // Contract §9a: a wrong current password is 401 INVALID_CREDENTIALS; the session stays valid.
+      if (currentPassword !== user.password) {
+        throw new MockApiError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect');
+      }
 
       users.update(user.id, { password: newPassword!, mustChangePassword: false, updatedAt: nowIso() });
       recordAudit(user, 'auth.password_changed', 'user', user.id);

@@ -41,7 +41,8 @@ export const errors = {
   notFound: (what = 'Resource') => new MockApiError(404, 'NOT_FOUND', `${what} not found`),
   conflict: (message: string, details?: ApiErrorDetail[]) =>
     new MockApiError(409, 'CONFLICT', message, details),
-  unprocessable: (message: string) => new MockApiError(422, 'UNPROCESSABLE', message),
+  unprocessable: (message: string, details?: ApiErrorDetail[]) =>
+    new MockApiError(422, 'UNPROCESSABLE', message, details),
 };
 
 function errorResponse(error: MockApiError, requestId: string): Response {

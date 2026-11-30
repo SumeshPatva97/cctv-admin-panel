@@ -258,7 +258,10 @@ export const users = defineCollection<UserRow>('users', () => {
     user(USER_IDS.superadmin, 'superadmin@demo.local', 'Priya Nair', [orgWide(ROLE_IDS.SUPER_ADMIN)]),
     user(USER_IDS.admin, 'admin@demo.local', 'Arjun Mehta', [orgWide(ROLE_IDS.ADMIN)]),
     user(USER_IDS.manager, 'manager@demo.local', 'Maya Fernandes', [orgWide(ROLE_IDS.MANAGER)]),
-    user(USER_IDS.operator, 'operator@demo.local', 'Omar Sheikh', [orgWide(ROLE_IDS.SECURITY_OPERATOR)]),
+    // Site-limited, as in the API seed: the operator's camera scope is Head Office (+ assignments).
+    user(USER_IDS.operator, 'operator@demo.local', 'Omar Sheikh', [
+      { roleId: ROLE_IDS.SECURITY_OPERATOR, siteId: SITE_IDS.headOffice },
+    ]),
     user(USER_IDS.employee, 'employee@demo.local', 'Elena Dsouza', [orgWide(ROLE_IDS.EMPLOYEE)]),
     user(USER_IDS.auditor, 'auditor@demo.local', 'Anil Rao', [orgWide(ROLE_IDS.AUDITOR)]),
     // Mock-only accounts for exercising the remaining auth flows.

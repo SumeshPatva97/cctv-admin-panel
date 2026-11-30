@@ -19,7 +19,7 @@ export interface ApplyServerErrorsOptions {
 }
 
 /**
- * Put `VALIDATION_ERROR` / `CONFLICT` `details[]` onto the matching form fields.
+ * Put `VALIDATION_ERROR` / `CONFLICT` / `UNPROCESSABLE` `details[]` onto the matching form fields.
  * Anything that does not match a registered field becomes the form-level error
  * (`form.formState.errors.root?.server`). Returns true when every detail landed on a field.
  */
@@ -34,7 +34,7 @@ export function applyServerErrors(
   }
 
   const values = form.getValues() as Record<string, unknown>;
-  const fieldErrors = error.is('VALIDATION_ERROR', 'CONFLICT') ? error.fieldErrors() : {};
+  const fieldErrors = error.is('VALIDATION_ERROR', 'CONFLICT', 'UNPROCESSABLE') ? error.fieldErrors() : {};
   const unmatched: string[] = [];
   let firstField: string | null = null;
 

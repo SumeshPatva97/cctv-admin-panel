@@ -416,7 +416,7 @@ export default function DashboardPage() {
                 className={summary.recentActivity ? 'lg:col-span-2' : 'lg:col-span-3'}
                 action={
                   summary.pendingCorrections !== null && summary.pendingCorrections > 0 ? (
-                    <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
+                    <Link to="/attendance/corrections" className="text-xs font-medium text-primary hover:underline">
                       {summary.pendingCorrections} correction request
                       {summary.pendingCorrections === 1 ? '' : 's'} to review
                     </Link>

@@ -21,6 +21,9 @@ function validate(body: Record<string, unknown>, existing: DepartmentRow | null)
   if (siteId && !sites.get(siteId)) validator.fail('siteId', 'Unknown site');
   if (managerEmployeeId && !employees.get(managerEmployeeId))
     validator.fail('managerEmployeeId', 'Unknown employee');
+  // PATCH only: `status: "ACTIVE"` restores an archived department (§9a).
+  const status =
+    existing === null ? undefined : validator.oneOf('status', ['ACTIVE', 'ARCHIVED'] as const, { optional: true });
   validator.assert();
   if (
     name &&
@@ -30,13 +33,14 @@ function validate(body: Record<string, unknown>, existing: DepartmentRow | null)
       { path: 'name', message: 'A department with this name already exists' },
     ]);
   }
-  return { name, description, siteId, managerEmployeeId };
+  return { name, description, siteId, managerEmployeeId, status };
 }
 
 export const handlers = [
   http.get(
     apiUrl('/departments'),
-    route({ anyOf: ['departments:read'], orgWide: true }, ({ query }) => {
+    // Also readable as reference data with employees:read (§9a).
+    route({ anyOf: ['departments:read', 'employees:read'] }, ({ query }) => {
       const status = query.get('status');
       const siteId = query.get('siteId');
       const rows = departments
@@ -77,7 +81,7 @@ export const handlers = [
 
   http.get(
     apiUrl('/departments/:departmentId'),
-    route({ anyOf: ['departments:read'], orgWide: true }, ({ params }) =>
+    route({ anyOf: ['departments:read', 'employees:read'] }, ({ params }) =>
       ok(serializeDepartment(findDepartment(params.departmentId))),
     ),
   ),
@@ -92,6 +96,8 @@ export const handlers = [
         ...(fields.description !== undefined ? { description: fields.description } : {}),
         ...(fields.siteId !== undefined ? { siteId: fields.siteId } : {}),
         ...(fields.managerEmployeeId !== undefined ? { managerEmployeeId: fields.managerEmployeeId } : {}),
+        // `status: "ACTIVE"` restores an archived department (§9a).
+        ...(fields.status !== undefined ? { status: fields.status } : {}),
         updatedAt: nowIso(),
       });
       recordAudit(

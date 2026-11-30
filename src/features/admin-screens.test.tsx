@@ -66,6 +66,21 @@ describe('departments', () => {
     );
   });
 
+  it('restores an archived department', async () => {
+    signInAs('admin');
+    const { user } = renderApp('/departments?status=ARCHIVED');
+    const row = await screen.findByRole('row', { name: /Legacy Projects/ });
+    expect(row).toHaveTextContent('Archived');
+
+    await user.click(within(row).getByRole('button', { name: 'Actions for Legacy Projects' }));
+    expect(screen.queryByRole('menuitem', { name: 'Archive' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('menuitem', { name: 'Restore' }));
+
+    expect(await screen.findByText('Legacy Projects restored')).toBeInTheDocument();
+    // It leaves the "Archived" filter once it is active again.
+    await waitFor(() => expect(screen.queryByRole('row', { name: /Legacy Projects/ })).not.toBeInTheDocument());
+  });
+
   it('is read-only for an auditor', async () => {
     signInAs('auditor');
     renderApp('/departments');
@@ -201,6 +216,9 @@ describe('account security', () => {
     await user.click(within(form).getByRole('button', { name: 'Change password' }));
     const current = within(form).getByLabelText(/^Current password/);
     await waitFor(() => expect(current).toHaveAccessibleDescription(/Current password is incorrect/));
+    // 401 INVALID_CREDENTIALS here must not end the session or leave the page.
+    expect(screen.getByRole('heading', { level: 1, name: 'Account security' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
 
     await user.clear(current);
     await user.type(current, 'ChangeMe!12345');

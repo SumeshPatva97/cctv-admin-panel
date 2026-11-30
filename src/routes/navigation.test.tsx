@@ -95,13 +95,13 @@ describe('permission-filtered navigation', () => {
     expect(document.title).toBe('Employees · CCTV Admin Panel');
   });
 
-  it('navigates to a placeholder feature without leaving the shell', async () => {
+  it('navigates between features without leaving the shell and moves focus to the page', async () => {
     signInAs('admin');
     const { user } = renderApp('/dashboard');
     await user.click(await screen.findByRole('link', { name: 'Shifts' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Shifts' })).toBeInTheDocument();
-    expect(screen.getByText('Shifts is under construction')).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Shifts' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveFocus();
   });
 });

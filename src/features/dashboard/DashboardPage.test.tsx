@@ -39,7 +39,11 @@ describe('admin dashboard', () => {
     for (const section of ['Attendance trend', 'Camera health', 'Attendance exceptions', 'Recent activity']) {
       expect(screen.getByRole('region', { name: section })).toBeInTheDocument();
     }
-    expect(screen.getByRole('link', { name: '3 correction requests to review' })).toBeInTheDocument();
+    // Pending corrections come from the mock records and link to the review queue.
+    expect(screen.getByRole('link', { name: '5 correction requests to review' })).toHaveAttribute(
+      'href',
+      '/attendance/corrections',
+    );
     // The chart always has a non-visual alternative.
     expect(
       await screen.findByRole('button', { name: 'View as table' }, { timeout: 10_000 }),

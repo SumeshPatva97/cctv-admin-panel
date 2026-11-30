@@ -66,8 +66,8 @@ export const handlers = [
 
   http.get(
     apiUrl('/sites'),
-    // Also readable for pickers by anyone who can read cameras or employees.
-    route({ anyOf: ['sites:read', 'cameras:read', 'employees:read'] }, ({ query }) => {
+    // Also readable for pickers by anyone who can read cameras, employees or users (§9a).
+    route({ anyOf: ['sites:read', 'cameras:read', 'employees:read', 'users:read'] }, ({ query }) => {
       const status = query.get('status');
       const rows = sites.filter(
         (site) => (!status || site.status === status) && matchesText(query.get('q'), site.name, site.address),
@@ -111,7 +111,7 @@ export const handlers = [
 
   http.get(
     apiUrl('/sites/:siteId'),
-    route({ anyOf: ['sites:read', 'cameras:read', 'employees:read'] }, ({ params }) => {
+    route({ anyOf: ['sites:read', 'cameras:read', 'employees:read', 'users:read'] }, ({ params }) => {
       const site = sites.get(params.siteId);
       if (!site) throw errors.notFound('Site');
       return ok(site);

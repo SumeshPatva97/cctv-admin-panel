@@ -56,6 +56,23 @@ function validate(body: Record<string, unknown>, existing: ShiftRow | null) {
       lateGraceMinutes = value;
     }
   }
+
+  let breakPolicy: BreakPolicy | undefined;
+  if (body.breakPolicy !== undefined) {
+    const value = body.breakPolicy as Partial<BreakPolicy> | null;
+    const types = value?.paidBreakTypes;
+    const cap = value?.paidBreakMinutesCap;
+    if (!value || !Array.isArray(types) || types.some((type) => !['MEAL', 'REST', 'OTHER'].includes(type))) {
+      validator.fail('breakPolicy.paidBreakTypes', 'Must be a list of MEAL, REST or OTHER');
+    } else if (cap !== null && (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 0 || cap > 480)) {
+      validator.fail('breakPolicy.paidBreakMinutesCap', 'Must be a whole number between 0 and 480, or empty for no cap');
+    } else {
+      breakPolicy = { paidBreakTypes: [...new Set(types)], paidBreakMinutesCap: cap ?? null };
+    }
+  }
+  // PATCH only: `status: "ACTIVE"` restores an archived shift (§9a).
+  const status =
+    existing === null ? undefined : validator.oneOf('status', ['ACTIVE', 'ARCHIVED'] as const, { optional: true });
   validator.assert();
 
   if (
@@ -72,7 +89,8 @@ function validate(body: Record<string, unknown>, existing: ShiftRow | null) {
     endLocalTime,
     workDays,
     lateGraceMinutes,
-    breakPolicy: body.breakPolicy as BreakPolicy | undefined,
+    breakPolicy,
+    status,
   };
 }
 
@@ -85,7 +103,8 @@ function derive(start: string, end: string) {
 export const handlers = [
   http.get(
     apiUrl('/shifts'),
-    route({ anyOf: ['shifts:read'], orgWide: true }, ({ query }) => {
+    // Also readable as reference data with employees:read (§9a).
+    route({ anyOf: ['shifts:read', 'employees:read'] }, ({ query }) => {
       const status = query.get('status');
       const rows = shifts
         .filter((shift) => (!status || shift.status === status) && matchesText(query.get('q'), shift.name))
@@ -123,7 +142,7 @@ export const handlers = [
 
   http.get(
     apiUrl('/shifts/:shiftId'),
-    route({ anyOf: ['shifts:read'], orgWide: true }, ({ params }) =>
+    route({ anyOf: ['shifts:read', 'employees:read'] }, ({ params }) =>
       ok(serializeShift(findShift(params.shiftId))),
     ),
   ),
@@ -140,6 +159,7 @@ export const handlers = [
         ...(fields.workDays !== undefined ? { workDays: fields.workDays } : {}),
         ...(fields.lateGraceMinutes !== undefined ? { lateGraceMinutes: fields.lateGraceMinutes } : {}),
         ...(fields.breakPolicy !== undefined ? { breakPolicy: fields.breakPolicy } : {}),
+        ...(fields.status !== undefined ? { status: fields.status } : {}),
         startLocalTime: start,
         endLocalTime: end,
         ...derive(start, end),

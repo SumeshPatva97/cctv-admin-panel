@@ -1,58 +1,21 @@
 import { http } from 'msw';
 import { addCalendarDays } from '@/lib/datetime';
-import type { DashboardCameras, DashboardException, DashboardSummary } from '@/types/api';
+import type { DashboardException, DashboardSummary } from '@/types/api';
+import { liveStateOfDay, presenceRows } from '../attendance-engine';
+import { attendanceDays, corrections, mockClock, workSessions } from '../db/seeds/attendance';
 import { auditLogs, serializeAudit } from '../db/seeds/audit';
+import { cameraSummary } from '../db/seeds/cameras';
 import { getOrganization } from '../db/seeds/identity';
-import { assignmentOn, employees, mockToday, shifts, type EmployeeRow } from '../db/seeds/workforce';
-import { nowIso } from '../db/store';
+import { employees, mockToday } from '../db/seeds/workforce';
 import { Validator, apiUrl, ok, route } from '../http';
 import { employeeScope } from '../scope';
 
 /**
- * Dashboard mock. Attendance and camera modules are not mocked in Phase A, so today's
- * figures are derived deterministically from the seeded employees and shift assignments
- * (synthetic, but internally consistent: present + absent = scheduled).
- * Replace `attendanceBucket` / `CAMERA_SUMMARY` with real mock data when those features land.
+ * Dashboard mock. Attendance figures are computed from the mock attendance records
+ * (`src/mocks/db/seeds/attendance.ts`), so they reconcile with `/attendance` and the reports.
+ * The camera summary is computed from the mock cameras in the caller's scope
+ * (`src/mocks/db/seeds/cameras.ts`).
  */
-
-const CAMERA_SUMMARY: DashboardCameras = {
-  total: 8,
-  online: 6,
-  offline: 1,
-  error: 0,
-  disabled: 0,
-  pending: 1,
-};
-
-type Bucket = 'ABSENT' | 'LATE' | 'ON_BREAK' | 'COMPLETED' | 'WORKING';
-
-function isoWeekday(date: string): number {
-  return new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
-}
-
-function dayNumber(date: string): number {
-  return Math.floor(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
-}
-
-function employeeNumber(employee: EmployeeRow): number {
-  return Number(employee.employeeCode.replace(/\D/g, '')) || employee.employeeCode.length;
-}
-
-function scheduledOn(employee: EmployeeRow, date: string) {
-  if (employee.status !== 'ACTIVE') return null;
-  const assignment = assignmentOn(employee.id, date);
-  const shift = assignment ? shifts.get(assignment.shiftId) : undefined;
-  return shift && shift.workDays.includes(isoWeekday(date)) ? shift : null;
-}
-
-function attendanceBucket(employee: EmployeeRow, date: string): Bucket {
-  const value = (employeeNumber(employee) * 7 + dayNumber(date) * 3) % 12;
-  if (value === 0) return 'ABSENT';
-  if (value === 1 || value === 2) return 'LATE';
-  if (value === 3) return 'ON_BREAK';
-  if (value === 4) return 'COMPLETED';
-  return 'WORKING';
-}
 
 export const handlers = [
   http.get(
@@ -72,78 +35,101 @@ export const handlers = [
       let exceptions: DashboardSummary['exceptions'] = null;
 
       if (canAttendance) {
-        const scheduled = date > today ? [] : scoped.filter((employee) => scheduledOn(employee, date));
-        const buckets = scheduled.map((employee) => attendanceBucket(employee, date));
-        const count = (bucket: Bucket) => buckets.filter((value) => value === bucket).length;
-        const absent = count('ABSENT');
+        const window = presenceRows(scoped, addCalendarDays(date, -13), date);
+        const onDate = window.filter((row) => row.date === date);
+        // "Scheduled" = scheduled to work that day (absent or attended); people who are not
+        // yet due (shift start + grace not passed) are neither present nor absent.
+        const scheduledRows = onDate.filter((row) => row.shift !== null || row.day !== null);
+        const attended = scheduledRows.filter((row) => row.day !== null);
+        const states = attended.map((row) => (date === today ? liveStateOfDay(row.day!.id) : 'COMPLETED'));
         attendance = {
-          scheduled: scheduled.length,
-          present: scheduled.length - absent,
-          absent,
-          late: count('LATE'),
-          onBreak: count('ON_BREAK'),
-          working: count('WORKING') + count('LATE'),
-          completed: count('COMPLETED'),
+          scheduled: scheduledRows.length,
+          present: attended.length,
+          absent: scheduledRows.length - attended.length,
+          late: attended.filter((row) => row.day!.isLate).length,
+          onBreak: states.filter((state) => state === 'ON_BREAK').length,
+          working: states.filter((state) => state === 'WORKING').length,
+          completed: states.filter((state) => state === 'COMPLETED').length,
           activeEmployees: scoped.filter((employee) => employee.status === 'ACTIVE').length,
         };
 
         trend = Array.from({ length: 14 }, (_, index) => {
           const day = addCalendarDays(date, index - 13);
-          const dayScheduled = day > today ? [] : scoped.filter((employee) => scheduledOn(employee, day));
-          const dayBuckets = dayScheduled.map((employee) => attendanceBucket(employee, day));
-          const dayAbsent = dayBuckets.filter((value) => value === 'ABSENT').length;
+          const rows = window.filter((row) => row.date === day);
           return {
             date: day,
-            present: dayScheduled.length - dayAbsent,
-            late: dayBuckets.filter((value) => value === 'LATE').length,
-            absent: dayAbsent,
+            present: rows.filter((row) => row.day !== null).length,
+            late: rows.filter((row) => row.day?.isLate).length,
+            absent: rows.filter((row) => row.status === 'ABSENT').length,
           };
         });
 
         const list: DashboardException[] = [];
-        scheduled.forEach((employee, index) => {
-          const shift = scheduledOn(employee, date)!;
-          const name = `${employee.firstName} ${employee.lastName}`;
-          if (buckets[index] === 'ABSENT') {
+        const name = (row: (typeof onDate)[number]) => `${row.employee.firstName} ${row.employee.lastName}`;
+        for (const row of onDate) {
+          if (row.status === 'ABSENT') {
             list.push({
               attendanceDayId: null,
-              employeeId: employee.id,
-              employeeName: name,
+              employeeId: row.employee.id,
+              employeeName: name(row),
               type: 'ABSENT',
-              detail: `No check-in for ${shift.name} (starts ${shift.startLocalTime})`,
+              detail: `No check-in for ${row.shift?.name ?? 'the scheduled shift'} (starts ${row.shift?.startLocalTime ?? '—'})`,
             });
-          } else if (buckets[index] === 'LATE') {
+          } else if (row.day?.isLate) {
             list.push({
-              attendanceDayId: `00000000-0000-4000-800c-${String(employeeNumber(employee)).padStart(12, '0')}`,
-              employeeId: employee.id,
-              employeeName: name,
+              attendanceDayId: row.day.id,
+              employeeId: row.employee.id,
+              employeeName: name(row),
               type: 'LATE',
-              detail: `Checked in ${12 + (employeeNumber(employee) % 5) * 6} min after ${shift.startLocalTime}`,
+              detail: `Checked in ${row.day.lateMinutes} min after ${row.shift?.startLocalTime ?? 'shift start'}`,
             });
           }
-        });
-        const flagged = scheduled.find((_employee, index) => buckets[index] === 'COMPLETED');
-        if (flagged) {
+          if (row.day?.flaggedForReview) {
+            list.push({
+              attendanceDayId: row.day.id,
+              employeeId: row.employee.id,
+              employeeName: name(row),
+              type: 'FLAGGED',
+              detail: row.day.flagReason ?? 'Flagged for review',
+            });
+          }
+        }
+        // Sessions from an earlier work date that are still open.
+        const scopedIds = new Set(scoped.map((employee) => employee.id));
+        for (const session of workSessions.filter((row) => row.endedAt === null && !row.voidedAt)) {
+          const day = attendanceDays.get(session.dayId);
+          if (!day || !scopedIds.has(day.employeeId) || day.localWorkDate >= date) continue;
+          if (mockClock.now() - Date.parse(session.startedAt) < 16 * 3_600_000) continue;
+          const employee = employees.get(day.employeeId)!;
           list.push({
-            attendanceDayId: `00000000-0000-4000-800c-${String(employeeNumber(flagged) + 500).padStart(12, '0')}`,
-            employeeId: flagged.id,
-            employeeName: `${flagged.firstName} ${flagged.lastName}`,
+            attendanceDayId: day.id,
+            employeeId: employee.id,
+            employeeName: `${employee.firstName} ${employee.lastName}`,
             type: 'MISSING_CHECK_OUT',
-            detail: 'Previous work day has no check-out',
+            detail: `Work day ${day.localWorkDate} has no check-out`,
           });
         }
         exceptions = list.slice(0, 20);
       }
 
+      let pendingCorrections: number | null = null;
+      if (permissions.includes('corrections:review')) {
+        const inReviewScope = employeeScope(user, 'corrections:review');
+        pendingCorrections = corrections.filter((row) => {
+          const employee = employees.get(row.employeeId);
+          return row.status === 'PENDING' && employee !== undefined && inReviewScope(employee) && employee.userId !== user.id;
+        }).length;
+      }
+
       const summary: DashboardSummary = {
         date,
         timezone: getOrganization().timezone,
-        generatedAt: nowIso(),
+        generatedAt: mockClock.iso(),
         attendance,
-        cameras: permissions.includes('cameras:read') ? CAMERA_SUMMARY : null,
+        cameras: permissions.includes('cameras:read') ? cameraSummary(user) : null,
         trend,
         exceptions,
-        pendingCorrections: permissions.includes('corrections:review') ? 3 : null,
+        pendingCorrections,
         recentActivity: permissions.includes('audit:read')
           ? [...auditLogs.all()]
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt))

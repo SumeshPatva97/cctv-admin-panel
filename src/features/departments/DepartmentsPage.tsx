@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Archive, Building2, MoreHorizontal, Pencil, Plus } from 'lucide-react';
+import { Archive, ArchiveRestore, Building2, MoreHorizontal, Pencil, Plus } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link } from 'react-router';
 import { z } from 'zod';
@@ -220,6 +220,15 @@ export function DepartmentsPage() {
     onError: (error) => setArchiveError(getErrorMessage(error)),
   });
 
+  // `PATCH status: "ACTIVE"` restores an archived department (contract §9a).
+  const restore = useApiMutation({
+    mutationFn: (department: Department) => departmentsApi.update(department.id, { status: 'ACTIVE' }),
+    successMessage: (saved) => `${saved.name} restored`,
+    errorMessage: 'Could not restore the department',
+    invalidate: [qk.departments.all, qk.employees.all],
+  });
+  const restoreDepartment = restore.mutate;
+
   const columns = useMemo<Column<Department>[]>(
     () => [
       {
@@ -300,7 +309,7 @@ export function DepartmentsPage() {
                   <DropdownMenuItem icon={<Pencil />} onSelect={() => setForm({ open: true, department })}>
                     Edit
                   </DropdownMenuItem>
-                  {department.status === 'ACTIVE' && (
+                  {department.status === 'ACTIVE' ? (
                     <DropdownMenuItem
                       icon={<Archive />}
                       tone="danger"
@@ -311,6 +320,10 @@ export function DepartmentsPage() {
                     >
                       Archive
                     </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem icon={<ArchiveRestore />} onSelect={() => restoreDepartment(department)}>
+                      Restore
+                    </DropdownMenuItem>
                   )}
                 </DropdownMenu>
               ),
@@ -318,7 +331,7 @@ export function DepartmentsPage() {
           ]
         : []),
     ],
-    [canManage, canSeeEmployees, siteName],
+    [canManage, canSeeEmployees, siteName, restoreDepartment],
   );
 
   return (

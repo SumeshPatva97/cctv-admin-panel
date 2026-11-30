@@ -1,16 +1,15 @@
-import { FeaturePlaceholder } from '@/components/layout/FeaturePlaceholder';
+import { PageHeader } from '@/components/ui';
+import { WorkingHoursReport } from '@/features/reports/ReportTables';
 
-/**
- * Feature root for "Working Hours", mounted by the central router at its navigation path with a
- * trailing `/*`. Replace this placeholder with the real screen(s); render nested
- * `<Routes>` here for sub-pages. Do not edit `src/routes` — the route, navigation entry
- * and permission guard already exist.
- */
+/** Feature root, mounted at `/working-hours/*`: worked, scheduled and overtime hours per employee. */
 export default function WorkHoursFeature() {
   return (
-    <FeaturePlaceholder
-      title="Working Hours"
-      description="Worked, scheduled and overtime hours per employee."
-    />
+    <>
+      <PageHeader
+        title="Working Hours"
+        description="Worked, scheduled and overtime hours per employee for a period of up to 92 days."
+      />
+      <WorkingHoursReport />
+    </>
   );
 }

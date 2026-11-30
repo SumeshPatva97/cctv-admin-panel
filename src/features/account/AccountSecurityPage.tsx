@@ -64,6 +64,14 @@ function ChangePasswordCard() {
       form.reset();
       void refreshUser();
     },
+    onError: (error) => {
+      // 401 INVALID_CREDENTIALS here means "wrong current password", not "signed out".
+      if (isApiError(error) && error.is('INVALID_CREDENTIALS')) {
+        form.clearErrors('root.server');
+        form.setError('currentPassword', { type: 'server', message: 'Current password is incorrect' });
+        form.setFocus('currentPassword');
+      }
+    },
   });
 
   const errors = form.formState.errors;
