@@ -1,0 +1,97 @@
+import type { ReactNode } from 'react';
+import { Navigate, Outlet, useLocation } from 'react-router';
+import { ErrorState, PageLoader } from '@/components/ui/feedback';
+import { ForbiddenPage } from '@/routes/pages/ForbiddenPage';
+import type { PermissionKey } from '@/types/api';
+import { isAccountRestricted, useAuth, usePermissions } from './hooks';
+
+export const ACCOUNT_SECURITY_PATH = '/account/security';
+export const LOGIN_PATH = '/login';
+
+/** Only same-origin, absolute-path targets are accepted (no open redirects). */
+export function safeReturnTo(value: string | null | undefined): string | null {
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
+  if (value === LOGIN_PATH || value.startsWith(`${LOGIN_PATH}?`)) return null;
+  return value;
+}
+
+export function loginPathWithReturn(pathname: string, search = '', hash = ''): string {
+  const target = safeReturnTo(`${pathname}${search}${hash}`);
+  return target && target !== '/' ? `${LOGIN_PATH}?returnTo=${encodeURIComponent(target)}` : LOGIN_PATH;
+}
+
+/**
+ * Layout route for everything behind login.
+ * - while the session is loading → spinner
+ * - signed out → `/login?returnTo=<where the user was>` (so they come back after re-login)
+ * - account restricted (password change / MFA enrolment required) → account security page
+ */
+export function RequireAuth({ children }: { children?: ReactNode }) {
+  const { state, retry } = useAuth();
+  const location = useLocation();
+
+  if (state.status === 'loading') {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <PageLoader label="Loading your session" />
+      </div>
+    );
+  }
+
+  if (state.status === 'error') {
+    return (
+      <div className="flex min-h-dvh items-center justify-center p-6">
+        <ErrorState title="Could not load your session" error={state.error} onRetry={retry} />
+      </div>
+    );
+  }
+
+  if (state.status === 'unauthenticated') {
+    const to =
+      state.reason === 'logout'
+        ? LOGIN_PATH
+        : loginPathWithReturn(location.pathname, location.search, location.hash);
+    return <Navigate to={to} replace />;
+  }
+
+  if (isAccountRestricted(state.user) && location.pathname !== ACCOUNT_SECURITY_PATH) {
+    return <Navigate to={ACCOUNT_SECURITY_PATH} replace />;
+  }
+
+  return children ?? <Outlet />;
+}
+
+export interface RequirePermissionProps {
+  /** Access is granted when the user holds at least one of these. */
+  anyOf: readonly PermissionKey[];
+  children?: ReactNode;
+  /** Rendered instead of the default 403 page. */
+  fallback?: ReactNode;
+}
+
+/**
+ * Route guard. Renders a 403 page in place (never redirects, so there are no redirect loops
+ * and the URL stays shareable). The API still enforces every permission.
+ */
+export function RequirePermission({ anyOf, children, fallback }: RequirePermissionProps) {
+  const { canAny } = usePermissions();
+  if (!canAny(anyOf)) return fallback ?? <ForbiddenPage />;
+  return children ?? <Outlet />;
+}
+
+export interface CanProps {
+  /** A single permission… */
+  permission?: PermissionKey;
+  /** …or any of several. */
+  anyOf?: readonly PermissionKey[];
+  children: ReactNode;
+  /** Rendered when the user lacks the permission (default: nothing). */
+  fallback?: ReactNode;
+}
+
+/** Show UI (a button, a column, a section) only to users who hold a permission. */
+export function Can({ permission, anyOf, children, fallback = null }: CanProps) {
+  const { can, canAny } = usePermissions();
+  const allowed = (permission ? can(permission) : true) && (anyOf ? canAny(anyOf) : true);
+  return allowed ? children : fallback;
+}
