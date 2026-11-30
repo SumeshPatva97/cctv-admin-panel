@@ -1,16 +1,16 @@
-import { FeaturePlaceholder } from '@/components/layout/FeaturePlaceholder';
+import { Route, Routes } from 'react-router';
+import { NotFoundPage } from '@/routes/pages/NotFoundPage';
+import { LiveMonitoringPage } from './LiveMonitoringPage';
 
-/**
- * Feature root for "Live Monitoring", mounted by the central router at its navigation path with a
- * trailing `/*`. Replace this placeholder with the real screen(s); render nested
- * `<Routes>` here for sub-pages. Do not edit `src/routes` — the route, navigation entry
- * and permission guard already exist.
- */
+/** Feature root, mounted at `/live-monitoring/*` behind `cameras:view_live`. */
 export default function LiveMonitoringFeature() {
   return (
-    <FeaturePlaceholder
-      title="Live Monitoring"
-      description="Watch live video from the cameras you are authorised to view."
-    />
+    <Routes>
+      <Route index element={<LiveMonitoringPage />} />
+      <Route
+        path="*"
+        element={<NotFoundPage backTo="/live-monitoring" backLabel="Back to live monitoring" />}
+      />
+    </Routes>
   );
 }
