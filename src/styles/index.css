@@ -1,0 +1,151 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens (docs/09-UI-UX-DESIGN.md). Defined once here; components only use the
+ * generated utilities (bg-primary, text-muted, border-border, rounded-control, …).
+ */
+@theme {
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --color-primary: #3554a5;
+  --color-primary-hover: #294487;
+  --color-primary-soft: #eaeffa;
+  --color-on-primary: #ffffff;
+
+  --color-app: #f5f7fb;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8f9fc;
+  --color-text: #172033;
+  --color-muted: #667085;
+  --color-border: #e4e8f0;
+  /* Form-control boundaries need 3:1 against the surface (WCAG 1.4.11). */
+  --color-border-control: #8791a5;
+
+  --color-success: #16845b;
+  --color-success-soft: #e6f4ee;
+  --color-success-text: #0e6645;
+  --color-warning: #b7791f;
+  --color-warning-soft: #fcf3e2;
+  --color-warning-text: #8a5710;
+  --color-danger: #c43d4b;
+  --color-danger-hover: #a8323f;
+  --color-danger-soft: #fbecee;
+  --color-danger-text: #a52c3a;
+  --color-info-soft: #eaeffa;
+  --color-info-text: #294487;
+  --color-neutral-soft: #eef0f5;
+  --color-neutral-text: #475066;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+
+  --shadow-card: 0 1px 2px rgb(23 32 51 / 0.06);
+  --shadow-overlay: 0 12px 32px rgb(23 32 51 / 0.18);
+
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-slide-in-right: slide-in-right 200ms ease-out;
+  --animate-slide-in-left: slide-in-left 200ms ease-out;
+  --animate-pop-in: pop-in 150ms ease-out;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes slide-in-left {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -48%) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--color-text);
+    background-color: var(--color-app);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  /* One visible focus treatment for every interactive element. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  button,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='option'],
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@utility sr-only-focusable {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+
+  &:focus,
+  &:focus-visible {
+    position: fixed;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+  }
+}
