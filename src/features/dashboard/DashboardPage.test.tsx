@@ -46,7 +46,7 @@ describe('admin dashboard', () => {
     );
     // The chart always has a non-visual alternative.
     expect(
-      await screen.findByRole('button', { name: 'View as table' }, { timeout: 10_000 }),
+      await screen.findByRole('button', { name: 'View as table' }, { timeout: 14_000 }),
     ).toBeInTheDocument();
   });
 

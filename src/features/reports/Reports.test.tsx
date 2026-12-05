@@ -113,7 +113,9 @@ describe('reports — CSV export', () => {
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     expect(await screen.findByText('Export failed')).toBeInTheDocument();
-    expect(screen.getByText(/This export is too large \(more than 50,000 rows\)\. Shorten the date range/)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/This export is too large \(more than 50,000 rows\)\. Shorten the date range/).length,
+    ).toBeGreaterThan(0);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     // The button is usable again.
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();

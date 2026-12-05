@@ -21,7 +21,6 @@ import { Can, useOrgTime, usePermissions } from '@/state/auth';
 import type { DashboardCameras, DashboardSummary } from '@/types/api';
 import { useDashboardSummary } from './api';
 
-// Recharts is only needed when the trend section is visible.
 const AttendanceTrendChart = lazy(() =>
   import('./AttendanceTrendChart').then((module) => ({ default: module.AttendanceTrendChart })),
 );
