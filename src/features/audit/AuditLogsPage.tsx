@@ -195,7 +195,7 @@ export function AuditLogsPage() {
         <FilterBar label="Filter audit logs" hasActiveFilters={list.hasActiveFilters} onReset={list.reset}>
           <SearchInput
             label="Search"
-            placeholder="Action, actor, entity or request id"
+            placeholder="Action, actor or entity"
             value={list.params.q}
             onChange={list.setSearch}
           />

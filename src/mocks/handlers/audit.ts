@@ -24,7 +24,6 @@ export const handlers = [
       const to = bound(query.get('to'), true);
       if (Number.isNaN(from)) validator.fail('from', 'Must be a date or timestamp');
       if (Number.isNaN(to)) validator.fail('to', 'Must be a date or timestamp');
-      if (from !== null && to !== null && from > to) validator.fail('to', 'Must not be before "from"');
       validator.assert();
 
       const actorUserId = query.get('actorUserId');
@@ -40,6 +39,7 @@ export const handlers = [
             (from === null || at >= from) &&
             (to === null || at <= to) &&
             (!actorUserId || row.actorUserId === actorUserId) &&
+            // Exact matches, like the API; `q` is the "contains" search.
             (!action || row.action === action) &&
             (!entityType || row.entityType === entityType) &&
             (!entityId || row.entityId === entityId)
@@ -54,7 +54,6 @@ export const handlers = [
             row.entityId,
             row.actor?.fullName,
             row.actor?.email,
-            row.requestId,
           ),
         );
 
