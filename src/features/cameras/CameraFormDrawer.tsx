@@ -1,6 +1,6 @@
 import { useEffect, useId } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Button, Drawer, FormError, FormField, Input, Select, Textarea } from '@/components/ui';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { useSiteOptions } from '@/hooks/usePickerOptions';
@@ -13,7 +13,8 @@ import {
   cameraToForm,
   createCameraSchema,
   editCameraDetailsSchema,
-  editCameraSchema,
+  editCameraSchemaFor,
+  loginNeededAgain,
   toCreateRequest,
   toUpdateRequest,
   type CameraFormValues,
@@ -47,7 +48,11 @@ export function CameraFormDrawer({ open, onOpenChange, camera, onSaved }: Camera
 
   const form = useForm<CameraFormValues>({
     resolver: zodResolver(
-      !camera ? createCameraSchema : camera.connection ? editCameraSchema : editCameraDetailsSchema,
+      !camera
+        ? createCameraSchema
+        : camera.connection
+          ? editCameraSchemaFor(camera)
+          : editCameraDetailsSchema,
     ),
     defaultValues: camera ? cameraToForm(camera) : EMPTY_CAMERA_FORM,
   });
@@ -87,6 +92,9 @@ export function CameraFormDrawer({ open, onOpenChange, camera, onSaved }: Camera
   });
 
   const errors = form.formState.errors;
+  // Pointing the camera at another host: the stored login stays behind and must be typed again.
+  const host = useWatch({ control: form.control, name: 'host' });
+  const loginAgain = camera ? loginNeededAgain({ host }, camera) : false;
 
   return (
     <Drawer
@@ -240,37 +248,43 @@ export function CameraFormDrawer({ open, onOpenChange, camera, onSaved }: Camera
               <FormField
                 label="Username"
                 description={
-                  editing
-                    ? hasCredentials
-                      ? 'Leave blank to keep the current username.'
-                      : 'No credentials are stored for this camera.'
-                    : 'Optional. Use a view-only account on the device.'
+                  loginAgain
+                    ? 'Needed again because the host changed.'
+                    : editing
+                      ? hasCredentials
+                        ? 'Leave blank to keep the current username.'
+                        : 'No credentials are stored for this camera.'
+                      : 'Optional. Use a view-only account on the device.'
                 }
                 error={errors.username?.message}
+                required={loginAgain}
               >
                 <Input
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  placeholder={editing && hasCredentials ? 'Unchanged' : undefined}
+                  placeholder={editing && hasCredentials && !loginAgain ? 'Unchanged' : undefined}
                   {...form.register('username')}
                 />
               </FormField>
               <FormField
                 label="Password"
                 description={
-                  editing
-                    ? hasCredentials
-                      ? 'Leave blank to keep the current password.'
-                      : 'Leave blank if the camera needs no password.'
-                    : 'Stored encrypted on the server and never shown again.'
+                  loginAgain
+                    ? 'Needed again because the host changed. The stored password is never sent to a different address.'
+                    : editing
+                      ? hasCredentials
+                        ? 'Leave blank to keep the current password.'
+                        : 'Leave blank if the camera needs no password.'
+                      : 'Stored encrypted on the server and never shown again.'
                 }
                 error={errors.password?.message}
+                required={loginAgain}
               >
                 <Input
                   type="password"
                   autoComplete="new-password"
-                  placeholder={editing && hasCredentials ? 'Unchanged' : undefined}
+                  placeholder={editing && hasCredentials && !loginAgain ? 'Unchanged' : undefined}
                   {...form.register('password')}
                 />
               </FormField>

@@ -90,6 +90,28 @@ export const editCameraSchema = z.object(baseFields).superRefine((values, ctx) =
   if (values.rtspPath !== '') checkPath(values.rtspPath, ctx);
 });
 
+/**
+ * A stored login belongs to the device it was entered for: the API never sends it to another
+ * host. Changing the host of a camera that has one therefore needs the login typed again.
+ */
+export function loginNeededAgain(values: Pick<CameraFormValues, 'host'>, camera: Camera): boolean {
+  const connection = camera.connection;
+  return Boolean(connection?.hasCredentials) && values.host.trim() !== connection?.host;
+}
+
+export const LOGIN_AGAIN_MESSAGE =
+  'Enter it again: the host changed, and a stored login is never sent to a different address';
+
+/** `editCameraSchema`, plus the login when the host of this camera changes. */
+export function editCameraSchemaFor(camera: Camera) {
+  return editCameraSchema.superRefine((values, ctx) => {
+    if (!loginNeededAgain(values, camera)) return;
+    for (const field of ['username', 'password'] as const) {
+      if (values[field] === '') ctx.addIssue({ code: 'custom', path: [field], message: LOGIN_AGAIN_MESSAGE });
+    }
+  });
+}
+
 /** Editing a camera whose connection the caller cannot see: only the descriptive fields. */
 export const editCameraDetailsSchema = z.object(baseFields);
 
