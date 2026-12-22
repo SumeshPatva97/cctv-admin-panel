@@ -16,7 +16,8 @@ import { CameraPrivacyNotice } from '@/features/cameras/PrivacyNotice';
 import { useSiteOptions } from '@/hooks/usePickerOptions';
 import { cn } from '@/lib/cn';
 import { usePermissions } from '@/state/auth';
-import { useLiveCameras } from './api';
+import type { Camera } from '@/types/api';
+import { selectWallCameras, useLiveCameras } from './api';
 import { CameraTile } from './CameraTile';
 import { usePageVisible } from './visibility';
 
@@ -28,6 +29,7 @@ const LAYOUTS = [
 ] as const;
 
 const DEFAULT_TILES = 4;
+const NO_CAMERAS: readonly Camera[] = [];
 
 export function LiveMonitoringPage() {
   const { can } = usePermissions();
@@ -60,7 +62,16 @@ export function LiveMonitoringPage() {
     );
   };
 
-  const cameras = query.data ?? [];
+  // Cameras that were watchable at some point of this visit (see `selectWallCameras`).
+  const [watched, setWatched] = useState<ReadonlySet<string>>(() => new Set());
+  const listed = query.data ?? NO_CAMERAS;
+  const newlyWatchable = listed.filter((camera) => camera.canViewLive && !watched.has(camera.id));
+  // Derived from the latest list while rendering: React re-renders at once with the new set.
+  if (newlyWatchable.length > 0)
+    setWatched(new Set([...watched, ...newlyWatchable.map((camera) => camera.id)]));
+
+  const cameras = selectWallCameras(listed, watched);
+  const watchable = cameras.filter((camera) => camera.canViewLive).length;
   const totalPages = Math.max(1, Math.ceil(cameras.length / layout.tiles));
   const page = Math.min(Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1, totalPages);
   const onPage = cameras.slice((page - 1) * layout.tiles, page * layout.tiles);
@@ -134,7 +145,7 @@ export function LiveMonitoringPage() {
 
         {query.data && (
           <p className="text-sm text-muted md:ml-auto" aria-live="polite">
-            {cameras.length === 1 ? '1 camera' : `${cameras.length} cameras`} you can watch
+            {watchable === 1 ? '1 camera' : `${watchable} cameras`} you can watch
             {siteId ? ' at this site' : ''}
           </p>
         )}

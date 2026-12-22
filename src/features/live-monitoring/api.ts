@@ -18,11 +18,12 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
 /**
- * Every camera the user may watch live (`canViewLive`), optionally for one site.
+ * Every camera the user can see, optionally for one site; the monitoring wall shows those with
+ * `canViewLive` (see `selectWallCameras`).
  *
  * The list endpoint has no "viewable" filter and its scope is `cameras:read`, which can be
  * wider than `cameras:view_live`, so the cameras are loaded in full (up to 1 000) and paged
- * here — the grid's page size is 1, 4 or 9 tiles, not an API page.
+ * by the page — the grid's page size is 1, 4 or 9 tiles, not an API page.
  */
 export function useLiveCameras(siteId: string) {
   return useQuery({
@@ -37,9 +38,25 @@ export function useLiveCameras(siteId: string) {
         cameras.push(...result.data);
         if (page >= result.meta.totalPages) break;
       }
-      return cameras.filter((camera) => camera.canViewLive);
+      return cameras;
     },
     // Status badges must not go stale on a monitoring wall, even without realtime events.
     refetchInterval: 60_000,
   });
+}
+
+/**
+ * The cameras of the monitoring wall: those the user may watch (`canViewLive`), plus any that
+ * was on the wall earlier in this visit (`watched`) and has been disabled since.
+ *
+ * The API reports `canViewLive: false` for a disabled camera, so without the second rule a
+ * camera an administrator disables would vanish from under the viewer the moment the list
+ * refreshes — with no explanation. It stays as a "Camera disabled" tile instead, and plays
+ * again by itself when it is enabled. A camera that leaves the list (deleted, access removed)
+ * does go: there is nothing left to show for it.
+ */
+export function selectWallCameras(listed: readonly Camera[], watched: ReadonlySet<string>): Camera[] {
+  return listed.filter(
+    (camera) => camera.canViewLive || (camera.status === 'DISABLED' && watched.has(camera.id)),
+  );
 }

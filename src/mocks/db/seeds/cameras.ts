@@ -366,7 +366,8 @@ export function serializeCamera(row: CameraRow, user: UserRow): Camera {
     lastHealthStatus: row.lastHealthStatus,
     lastHealthCheckAt: row.lastHealthCheckAt,
     lastOnlineAt: row.lastOnlineAt,
-    canViewLive: cameraScope(user, 'cameras:view_live')(row),
+    // Like the real API: a disabled camera cannot be streamed by anyone.
+    canViewLive: row.status !== 'DISABLED' && cameraScope(user, 'cameras:view_live')(row),
     canManage,
     ...(canManage
       ? {
