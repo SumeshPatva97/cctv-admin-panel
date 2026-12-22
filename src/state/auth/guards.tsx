@@ -8,9 +8,26 @@ import { isAccountRestricted, useAuth, usePermissions } from './hooks';
 export const ACCOUNT_SECURITY_PATH = '/account/security';
 export const LOGIN_PATH = '/login';
 
-/** Only same-origin, absolute-path targets are accepted (no open redirects). */
+/** Any origin works here: only "did the target stay on it?" matters. */
+const RETURN_TO_BASE = 'https://return-to.invalid';
+
+/**
+ * Only same-origin, absolute-path targets are accepted (no open redirects).
+ *
+ * The value is judged the way a browser would read it, not the way it looks: the URL parser
+ * drops ASCII tab, CR and LF and treats `\` as `/`, so `/<TAB>/evil.example` IS
+ * `//evil.example`. Control characters and backslashes never occur in this app's own paths, so
+ * they are refused outright, and whatever is left must still resolve to the same origin.
+ */
 export function safeReturnTo(value: string | null | undefined): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
+  if (!value || !value.startsWith('/') || value.startsWith('//')) return null;
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused
+  if (/[\u0000-\u001f\u007f\\]/.test(value)) return null;
+  try {
+    if (new URL(value, RETURN_TO_BASE).origin !== RETURN_TO_BASE) return null;
+  } catch {
+    return null;
+  }
   if (value === LOGIN_PATH || value.startsWith(`${LOGIN_PATH}?`)) return null;
   return value;
 }
