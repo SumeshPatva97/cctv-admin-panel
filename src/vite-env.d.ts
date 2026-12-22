@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_APP_NAME?: string;
   /** Development only: `"true"` serves the API from MSW mocks. */
   readonly VITE_ENABLE_MOCKS?: string;
+  /** Tests only: ISO instant the test clock starts at (from the `TEST_NOW` environment variable). */
+  readonly VITE_TEST_NOW?: string;
 }
 
 interface ImportMeta {

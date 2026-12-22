@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { api, isApiError } from '@/services/api';
-import { USER_IDS, employeeId, mockClock, signInAs } from '@/test';
+import { USER_IDS, employeeId, mockClock, setTestNow, signInAs } from '@/test';
 import type { AttendanceDay, AttendanceToday } from '@/types/api';
 import { applyChange, performAction, serializeDay, todayOf, workDateFor } from './attendance-engine';
 import { attendanceDays, attendanceEvents, workSessions, zonedMs } from './db/seeds/attendance';
@@ -67,6 +67,10 @@ describe('mock attendance API — idempotency', () => {
 
 describe('mock attendance engine — totals and work date', () => {
   it('deducts unpaid breaks and paid time beyond the cap (Day Shift: rest paid up to 30 min)', () => {
+    // The scenario spans six hours of one work day, so it needs an afternoon: started between
+    // 01:00 and 06:00 local time it would straddle midnight and "today" would be the next,
+    // still empty, day (which is what failed whenever the suite ran early in the morning).
+    setTestNow(zonedMs('2026-11-25', '16:00', 'Asia/Kolkata'));
     const start = mockClock.now() - 6 * HOUR;
     mockClock.setSkew(-6 * HOUR);
     performAction(elena(), elenaUser(), 'CHECK_IN', {});
@@ -109,6 +113,8 @@ describe('mock attendance engine — totals and work date', () => {
   });
 
   it('records an adjustment with before/after and never deletes history', () => {
+    // Two hours of one work day (see above: not across midnight).
+    setTestNow(zonedMs('2026-11-25', '14:00', 'Asia/Kolkata'));
     performAction(elena(), elenaUser(), 'CHECK_IN', {});
     mockClock.setSkew(2 * HOUR);
     const today = performAction(elena(), elenaUser(), 'CHECK_OUT', {});

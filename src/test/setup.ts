@@ -1,14 +1,21 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 import { resetDb } from '@/mocks/db/store';
 import { server } from '@/mocks/server';
 import { api } from '@/services/api';
+import { installTestClock } from './clock';
+
+// Pin the clock before any test module is evaluated (see ./clock.ts), and again before every
+// test: a test may have moved it or switched to fully faked timers.
+installTestClock();
+beforeEach(() => installTestClock());
 
 // Feature routes are lazy-loaded; the first render of a route in a cold worker can take a
-// while, so give `findBy*` / `waitFor` more than the 1 s default.
-configure({ asyncUtilTimeout: 5000 });
+// while (longer still on a busy machine), so give `findBy*` / `waitFor` far more than the 1 s
+// default. A passing assertion returns as soon as it holds, so this costs nothing.
+configure({ asyncUtilTimeout: 10_000 });
 
 /* ---- jsdom gaps used by Radix UI (Select, Dialog, Tooltip) ---- */
 class ResizeObserverStub {
@@ -49,6 +56,7 @@ afterEach(() => {
   api.setHandlers({});
   toast.clear();
   window.history.replaceState(null, '', '/');
+  vi.useRealTimers();
 });
 
 afterAll(() => server.close());

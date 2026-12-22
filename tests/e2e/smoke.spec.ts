@@ -114,7 +114,7 @@ test('every Phase A page renders for a super admin without console errors', asyn
       heading: 'Account security',
       landmark: () => page.getByRole('form', { name: 'Password' }),
     },
-    { path: '/shifts', heading: 'Shifts', landmark: () => page.getByText('Shifts is under construction') },
+    { path: '/shifts', heading: 'Shifts', landmark: () => page.getByRole('table', { name: 'Shifts' }) },
     {
       path: '/dev/components',
       heading: 'Components',

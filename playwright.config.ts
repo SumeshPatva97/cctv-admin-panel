@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * End-to-end tests.
+ * End-to-end smoke tests against the mock API. The suite for the real API lives in
+ * `tests/e2e/real` and has its own configuration (`playwright.real.config.ts`).
  *
  * By default the suite starts the Vite dev server with the mock API (`npm run dev:mock`) and
  * runs against it. To run against a real stack instead, start it yourself and set
@@ -14,6 +15,7 @@ const useLocalServer = !process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: './tests/e2e',
+  testIgnore: '**/real/**',
   outputDir: './test-results',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),

@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
@@ -73,11 +74,17 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
-    testTimeout: 15_000,
+    // Every test file gets its own jsdom and its own copy of the application. One worker per
+    // core exhausts the memory of an ordinary laptop (16 workers on 8 GB ran half as fast and
+    // timed out at random), so the pool is capped; the timeouts leave room for a busy machine.
+    maxWorkers: Math.max(1, Math.min(6, availableParallelism() - 1)),
+    testTimeout: 30_000,
     env: {
       VITE_API_BASE_URL: 'http://localhost:4000/api/v1',
       VITE_APP_NAME: 'CCTV Admin Panel',
       VITE_ENABLE_MOCKS: 'false',
+      // The instant every test starts at; see src/test/clock.ts.
+      VITE_TEST_NOW: process.env.TEST_NOW ?? '',
     },
   },
 });

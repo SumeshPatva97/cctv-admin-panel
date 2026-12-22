@@ -240,11 +240,19 @@ function generate(): Bundle {
   bundle.events.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
 
   /* A handful of correction requests in different states. */
+  // Only sessions that ended a while ago: the requests below move an end time by up to 40
+  // minutes, and a change that reaches into the future can never be approved — whatever the
+  // time of day the seed is generated at.
+  const settledBefore = now - 2 * 60 * MINUTE;
   const latestCompleted = (employeeNumber: number, skip = 0) => {
     const id = employeeId(employeeNumber);
     const own = bundle.days
       .filter((day) => day.employeeId === id)
-      .filter((day) => bundle.sessions.some((session) => session.dayId === day.id && session.endedAt !== null))
+      .filter((day) =>
+        bundle.sessions.some(
+          (session) => session.dayId === day.id && session.endedAt !== null && Date.parse(session.endedAt) <= settledBefore,
+        ),
+      )
       .sort((a, b) => b.localWorkDate.localeCompare(a.localWorkDate));
     const day = own[skip];
     const session = day ? bundle.sessions.find((row) => row.dayId === day.id) : undefined;
