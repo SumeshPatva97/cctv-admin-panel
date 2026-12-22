@@ -45,6 +45,18 @@ describe('useListParams', () => {
     expect(result.current.hasActiveFilters).toBe(true);
   });
 
+  it('keeps both of two changes made before the next render', async () => {
+    const { result } = setup('/things?page=4');
+    await waitFor(() => expect(result.current.params.page).toBe(4));
+
+    act(() => {
+      result.current.setFilter('siteId', 's2');
+      result.current.setSearch('maya');
+    });
+    expect(result.current.params).toMatchObject({ page: 1, q: 'maya' });
+    expect(result.current.params.filters.siteId).toBe('s2');
+  });
+
   it('returns to page 1 when a filter, the search or the sort changes', async () => {
     const { result } = setup('/things?page=4');
     await waitFor(() => expect(result.current.params.page).toBe(4));

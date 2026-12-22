@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import type { QueryParams } from '@/services/api/client';
 
@@ -78,20 +78,24 @@ export function useListParams<F extends string = never>(
     };
   }, [searchParams, key, filterKey, defaultFiltersKey, defaultPageSize, defaultSort]);
 
+  // react-router hands the updater the params of the last *rendered* location, so a second change
+  // made before that render (two quick filter changes) would start from stale params and drop the
+  // first. Build on the latest intended params instead.
+  const latestParams = useRef(searchParams);
+  useEffect(() => {
+    latestParams.current = searchParams;
+  }, [searchParams]);
+
   const update = useCallback(
     (changes: Record<string, string | undefined>, resetPage: boolean) => {
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          for (const [name, value] of Object.entries(changes)) {
-            if (value === undefined) next.delete(key(name));
-            else next.set(key(name), value);
-          }
-          if (resetPage) next.delete(key('page'));
-          return next;
-        },
-        { replace: true },
-      );
+      const next = new URLSearchParams(latestParams.current);
+      for (const [name, value] of Object.entries(changes)) {
+        if (value === undefined) next.delete(key(name));
+        else next.set(key(name), value);
+      }
+      if (resetPage) next.delete(key('page'));
+      latestParams.current = next;
+      setSearchParams(next, { replace: true });
     },
     [setSearchParams, key],
   );
