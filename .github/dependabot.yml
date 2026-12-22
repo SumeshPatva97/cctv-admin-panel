@@ -1,0 +1,59 @@
+# Dependabot: weekly update pull requests for npm, GitHub Actions (SHA pins + version comment)
+# and the Docker base images (pinned by digest in the Dockerfile).
+# Security updates for npm are raised immediately, independent of this schedule.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 8
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # Patch and minor updates of development tooling arrive as one pull request.
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+      radix:
+        patterns: ['@radix-ui/*']
+      react:
+        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
+    ignore:
+      # The toolchain runs on Node 24 (Dockerfile, CI).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Etc/UTC
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: docker
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Etc/UTC
+    commit-message:
+      prefix: build
+    ignore:
+      # Stay on the Node 24 line; patch/minor releases and digest refreshes are welcome.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']

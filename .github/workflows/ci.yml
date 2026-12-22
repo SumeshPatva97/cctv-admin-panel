@@ -1,28 +1,44 @@
 name: CI
 
+# Every job is independent (no `needs:`): a red lint or test run must not hide the result of
+# the browser suite, the dependency audit or the image build.
+#
+# Actions are pinned to full commit SHAs (the tag is in the trailing comment). Dependabot
+# (.github/dependabot.yml) proposes the bumps; never replace a SHA with a tag.
+
 on:
   push:
     branches: [main, develop]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: read-only token for every job; nothing here needs more.
 permissions:
   contents: read
+
+env:
+  NODE_VERSION: 24
 
 jobs:
   verify:
     name: Lint, typecheck, test, build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # Explicit (it is also the runner's default): unit tests must not depend on the zone.
+      TZ: UTC
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install (lockfile)
@@ -32,22 +48,28 @@ jobs:
         run: npm run lint
 
       - name: Typecheck
+        if: ${{ !cancelled() }}
         run: npm run typecheck
 
       - name: Unit and component tests
+        if: ${{ !cancelled() }}
         run: npm test
 
       - name: Build
+        if: ${{ !cancelled() }}
         run: npm run build
 
       - name: Production bundle contains no mock data
+        if: ${{ !cancelled() }}
         run: |
+          test -f dist/index.html
           if grep -rIlE "demo\.local|ChangeMe!12345|setupWorker|mockServiceWorker" dist; then
-            echo "Mock code or seed data leaked into the production bundle" >&2
+            echo "::error title=Mock code in the production bundle::Mock code or seed data leaked into dist/"
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('dist/index.html') != '' }}
         with:
           name: dist
           path: dist
@@ -57,13 +79,20 @@ jobs:
     name: Playwright smoke (mock API)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    needs: verify
+    env:
+      # The browser takes its time zone from the environment. Pinned to the zone the suite is
+      # written and run in locally (the demo organization's zone) instead of inheriting
+      # whatever the runner image happens to use.
+      TZ: Asia/Kolkata
+      LANG: en_US.UTF-8
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install (lockfile)
@@ -75,52 +104,80 @@ jobs:
       - name: Run smoke suite
         run: npm run test:e2e
 
-      - uses: actions/upload-artifact@v4
-        if: failure()
+      # HTML report + traces, screenshots and videos of the failed tests (trace: retain-on-failure).
+      # Open with: npx playwright show-report <unzipped folder>/playwright-report
+      - name: Upload Playwright report and traces
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
         with:
-          name: playwright-report
+          name: playwright-report-${{ github.run_attempt }}
           path: |
-            playwright-report
-            test-results
-          retention-days: 7
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 14
 
-  security:
-    name: Dependency and secret scan
+  audit:
+    name: Audit production dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Fails closed on any high/critical advisory in the production tree.
+      - name: Audit production dependencies
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > audit.json
+          status=$?
+          node -e '
+            const report = require("./audit.json");
+            for (const [name, v] of Object.entries(report.vulnerabilities ?? {})) {
+              const advisories = v.via.filter((x) => typeof x === "object").map((x) => `${x.url} (${x.range})`);
+              const via = v.via.filter((x) => typeof x === "string");
+              const text = advisories.length ? advisories.join("; ") : `via ${via.join(", ")}`;
+              console.log(`::error title=npm audit: ${name} (${v.severity})::${text}`);
+            }
+            console.log(JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          '
+          exit $status
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install (lockfile, no scripts)
-        run: npm ci --ignore-scripts
-
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Secret scan
-        uses: gitleaks/gitleaks-action@v2
+      - name: Secret scan (full history)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
 
   docker:
     name: Docker image builds
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    needs: verify
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build production image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: false
@@ -129,23 +186,30 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Container serves the application
-        run: |
-          docker run -d --name web -p 8080:8080 cctv-admin-panel:ci
-          for i in $(seq 1 20); do
-            if curl -fsS http://localhost:8080/ > /dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsSI http://localhost:8080/ | tee headers.txt
-          grep -i "content-security-policy" headers.txt
-          curl -fsS http://localhost:8080/some/deep/route > /dev/null
-          docker logs web
-          docker rm -f web
+      # Runs the container exactly as the production stack does (cctv-api:
+      # deploy/docker-compose.prod.yml → service "web"): read-only root filesystem, no
+      # capabilities, CSP origins injected at start.
+      - name: Container serves the application (hardened, runtime CSP)
+        run: bash .github/scripts/image-smoke.sh cctv-admin-panel:ci
 
-      - name: Scan image for critical and high vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
+      - name: Scan image (trivy, CRITICAL and HIGH with a fix available)
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: cctv-admin-panel:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: '1'
+          format: json
+          output: trivy.json
+          exit-code: '0'
+
+      - name: 'Gate: image vulnerabilities'
+        if: ${{ !cancelled() }}
+        run: |
+          test -s trivy.json
+          jq -r '.Results[]? | .Vulnerabilities[]? | "\(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) [\(.Severity)]"' trivy.json | sort -u > vulns.txt
+          cat vulns.txt
+          if [ -s vulns.txt ]; then
+            echo "::error title=Image scan::$(head -n 20 vulns.txt | awk 'BEGIN{ORS="%0A"} {print}')"
+            exit 1
+          fi
