@@ -43,9 +43,9 @@ export class ApiError extends Error {
   /**
    * `details[]` entries that point at a field, as `{ path: message }`.
    *
-   * A `409 CONFLICT` about one field is explained by the error's own message ("A department with
-   * this name already exists"); its detail only names the field ("Must be unique"). The field
-   * gets the explanation.
+   * A uniqueness `409 CONFLICT` is explained by the error's own message ("A department with this
+   * name already exists"); its detail only names the field ("Must be unique"). The field gets
+   * the explanation. Other conflicts keep their detail, which is the more specific text there.
    */
   fieldErrors(): Record<string, string> {
     const out: Record<string, string> = {};
@@ -56,10 +56,20 @@ export class ApiError extends Error {
       }
     }
     const paths = Object.keys(out);
-    if (this.code === 'CONFLICT' && paths.length === 1 && this.message) out[paths[0]!] = this.message;
+    if (
+      this.code === 'CONFLICT' &&
+      paths.length === 1 &&
+      this.message &&
+      out[paths[0]!] === BARE_UNIQUE_DETAIL
+    ) {
+      out[paths[0]!] = this.message;
+    }
     return out;
   }
 }
+
+/** What the API puts in `details[].message` of a uniqueness conflict. */
+const BARE_UNIQUE_DETAIL = 'Must be unique';
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;

@@ -332,6 +332,24 @@ describe('api client — error mapping', () => {
     expect(error.fieldErrors()).toEqual({ email: 'Invalid email', employeeCode: 'Required' });
   });
 
+  it('puts the explanation of a uniqueness conflict on the field, and keeps specific details', () => {
+    const conflict = (message: string, details: { path: string; message: string }[]) =>
+      new ApiError({ code: 'CONFLICT', status: 409, message, details, requestId: null });
+
+    // As the API answers a taken name: the sentence is in `message`, the detail is generic.
+    expect(
+      conflict('A department with this name already exists', [
+        { path: 'name', message: 'Must be unique' },
+      ]).fieldErrors(),
+    ).toEqual({ name: 'A department with this name already exists' });
+    // A detail that says more than the message stays.
+    expect(
+      conflict('The assignment overlaps another shift assignment of this employee', [
+        { path: 'effectiveFrom', message: 'Overlaps an existing assignment' },
+      ]).fieldErrors(),
+    ).toEqual({ effectiveFrom: 'Overlaps an existing assignment' });
+  });
+
   it('exposes retryAfterSeconds from lockout details and from the Retry-After header', async () => {
     csrfEndpoint();
     server.use(

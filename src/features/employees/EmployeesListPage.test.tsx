@@ -258,7 +258,7 @@ describe('employee detail', () => {
     await user.click(within(again).getByRole('button', { name: 'Assign shift' }));
 
     expect(
-      await within(again).findByText('The assignment overlaps another shift assignment of this employee'),
+      await within(again).findByText('Overlaps an existing assignment'),
     ).toBeInTheDocument();
     expect(within(again).getByLabelText(/^Effective from/)).toHaveAttribute('aria-invalid', 'true');
   });
