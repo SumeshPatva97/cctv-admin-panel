@@ -1,4 +1,4 @@
-import { todayInTimeZone } from '@/lib/datetime';
+import { addCalendarDays, todayInTimeZone } from '@/lib/datetime';
 import type { Department, Employee, Shift, ShiftAssignment } from '@/types/api';
 import { DEPARTMENT_IDS, SHIFT_IDS, SITE_IDS, USER_IDS, employeeId } from '../ids';
 import { defineCollection, seedId } from '../store';
@@ -297,7 +297,8 @@ export const employees = defineCollection<EmployeeRow>('employees', () =>
       jobTitle: person.title,
       status: person.status ?? 'ACTIVE',
       hireDate: `${2019 + (index % 6)}-${hireMonth}-${hireDay}`,
-      terminationDate: person.status === 'TERMINATED' ? '2026-09-30' : null,
+      // Relative to the mock clock, like every date the screens compare with "today".
+      terminationDate: person.status === 'TERMINATED' ? addCalendarDays(mockToday(), -60) : null,
       departmentId: DEPARTMENT_IDS[person.department],
       managerId: person.manager ? employeeId(person.manager) : null,
       siteId: person.site ? SITE_IDS[person.site] : null,
@@ -360,6 +361,11 @@ export type ShiftAssignmentRow = Omit<ShiftAssignment, 'shift'>;
 export const shiftAssignments = defineCollection<ShiftAssignmentRow>('shiftAssignments', () => {
   const rows: ShiftAssignmentRow[] = [];
   let n = 1;
+  // Dated from the mock clock, not the calendar: whatever "today" is, everyone has been on
+  // their shift for most of a year and the reassigned ones changed about half a year ago.
+  const today = mockToday();
+  const firstDay = addCalendarDays(today, -330);
+  const changeDay = addCalendarDays(today, -180);
   PEOPLE.forEach((person, index) => {
     const id = employeeId(index + 1);
     if (person.status === 'TERMINATED') return;
@@ -372,17 +378,17 @@ export const shiftAssignments = defineCollection<ShiftAssignmentRow>('shiftAssig
         id: seedId(0x8, n++),
         employeeId: id,
         shiftId: SHIFT_IDS.weekend,
-        effectiveFrom: '2026-01-05',
-        effectiveTo: '2026-05-31',
+        effectiveFrom: firstDay,
+        effectiveTo: addCalendarDays(changeDay, -1),
         createdAt: T0,
       });
       rows.push({
         id: seedId(0x8, n++),
         employeeId: id,
         shiftId: night ? SHIFT_IDS.night : SHIFT_IDS.day,
-        effectiveFrom: '2026-06-01',
+        effectiveFrom: changeDay,
         effectiveTo: null,
-        createdAt: '2026-05-25T06:00:00.000Z',
+        createdAt: `${addCalendarDays(changeDay, -7)}T06:00:00.000Z`,
       });
       return;
     }
@@ -390,7 +396,7 @@ export const shiftAssignments = defineCollection<ShiftAssignmentRow>('shiftAssig
       id: seedId(0x8, n++),
       employeeId: id,
       shiftId: night ? SHIFT_IDS.night : SHIFT_IDS.day,
-      effectiveFrom: '2026-01-05',
+      effectiveFrom: firstDay,
       effectiveTo: null,
       createdAt: T0,
     });
