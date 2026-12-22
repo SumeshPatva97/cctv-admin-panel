@@ -249,7 +249,7 @@ export const handlers = [
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${report}-${filters.from}_${filters.to}.csv"`,
+          'Content-Disposition': `attachment; filename="${report}_${filters.from}_${filters.to}.csv"`,
           'X-Request-Id': requestId,
         },
       });

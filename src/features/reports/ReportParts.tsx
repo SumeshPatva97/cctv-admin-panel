@@ -40,7 +40,7 @@ export function ExportButton({
       await downloadFile('/reports/exports', {
         method: 'POST',
         body: { report, filters },
-        fallbackFilename: `${report}-${filters.from}_${filters.to}.csv`,
+        fallbackFilename: `${report}_${filters.from}_${filters.to}.csv`,
       });
       toast.success('Export downloaded', { description: 'The CSV uses the filters currently applied.' });
     } catch (error) {

@@ -18,6 +18,16 @@ const PATHS: Record<ReportName, string> = {
   'camera-health': '/reports/camera-health',
 };
 
+/**
+ * The filters each report understands. The list endpoints ignore anything else, but the export
+ * endpoint refuses unknown filter keys (400), so only these are ever sent.
+ */
+const REPORT_FILTERS: Record<ReportName, readonly ReportFilter[]> = {
+  attendance: FILTERS,
+  'working-hours': FILTERS,
+  'camera-health': ['from', 'to', 'siteId'],
+};
+
 export type ExportFilters = { from: IsoDate; to: IsoDate } & Partial<Record<ReportFilter, string>>;
 
 export interface ReportQuery<T, M extends PageMeta = PageMeta> {
@@ -60,7 +70,9 @@ export function useReportQuery<T, M extends PageMeta = PageMeta>(report: ReportN
   };
 
   const exportFilters = Object.fromEntries(
-    Object.entries(params.filters).filter(([, value]) => value !== ''),
+    REPORT_FILTERS[report]
+      .map((name) => [name, params.filters[name]] as const)
+      .filter(([, value]) => value !== ''),
   ) as ExportFilters;
 
   return { list, range, today: defaults.today, bounds, exportFilters };
