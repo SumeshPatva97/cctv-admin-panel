@@ -5,12 +5,8 @@ import { loginPathWithReturn, safeReturnTo } from './guards';
  * Independent security review (cctv-api/docs/ops/SECURITY-REVIEW.md) — open redirect through
  * the post-login `returnTo` parameter.
  *
- * `finding(...)` tests assert the SECURE behaviour and are skipped by default; run them with
- * SECURITY_FINDINGS=1 to see them fail against the current source.
+ * Finding C-06 (tab/CR/LF and backslash targets) is fixed; its test is kept as a regression test.
  */
-// The browser tsconfig has no Node typings, hence the structural access to process.env.
-const nodeEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-const finding = nodeEnv?.SECURITY_FINDINGS === '1' ? it : it.skip;
 
 const APP_ORIGIN = 'https://app.example.com';
 
@@ -71,7 +67,8 @@ describe('safeReturnTo — post-login return target', () => {
     expect(loginPathWithReturn('/login', '?returnTo=%2Fx')).toBe('/login');
   });
 
-  finding('C-06 rejects targets that only look like a path until the URL parser strips tab/CR/LF', () => {
+  // Fixed finding C-06 — kept as a regression test.
+  it('C-06 rejects targets that only look like a path until the URL parser strips tab/CR/LF', () => {
     // The WHATWG URL parser removes ASCII tab and newline characters before parsing, so
     // "/<TAB>/evil.example" IS "//evil.example" to the browser. `?returnTo=%2F%09%2Fevil.example`
     // delivers exactly that string to safeReturnTo().
