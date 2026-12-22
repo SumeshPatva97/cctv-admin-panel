@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import type { Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +27,22 @@ function stripMockServiceWorker(): Plugin {
   };
 }
 
-export default defineConfig({
+/**
+ * Optional same-origin development setup. With `VITE_DEV_PROXY_TARGET=http://localhost:4000` and
+ * `VITE_API_BASE_URL=/api/v1` the dev server forwards the API and its Socket.IO endpoint, so the
+ * browser only ever talks to http://localhost:5173 and the session cookies are first-party
+ * whatever the browser's cookie rules are. Without it the app calls the absolute
+ * `VITE_API_BASE_URL` directly (cross-origin, CORS with credentials) — see the README.
+ */
+function devProxy(target: string | undefined) {
+  if (!target) return undefined;
+  return {
+    '/api': { target, changeOrigin: false },
+    '/socket.io': { target, changeOrigin: false, ws: true },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), stripMockServiceWorker()],
   resolve: {
     alias: { '@': path.resolve(root, 'src') },
@@ -39,6 +54,9 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    proxy: devProxy(
+      process.env.VITE_DEV_PROXY_TARGET || loadEnv(mode, root, 'VITE_').VITE_DEV_PROXY_TARGET || undefined,
+    ),
   },
   preview: {
     port: 4173,
@@ -95,4 +113,4 @@ export default defineConfig({
       VITE_TEST_NOW: process.env.TEST_NOW ?? '',
     },
   },
-});
+}));

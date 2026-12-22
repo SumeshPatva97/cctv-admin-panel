@@ -12,10 +12,15 @@ import { API_ORIGIN, API_PORT, WEB_ORIGIN, WEB_PORT } from './tests/e2e/real/sup
  * `_e2e`) and runs the API on port 4200; the web app runs on port 5173 against it. Set
  * `E2E_REUSE_STACK=1` to use servers you started yourself (no reset then).
  *
+ * By default the browser calls the API cross-origin (http://localhost:5173 → :4200), as in
+ * development. `E2E_WEB_PROXY=1` runs the same suite through the dev server's proxy instead
+ * (relative `VITE_API_BASE_URL=/api/v1`, same-origin cookies and WebSocket).
+ *
  * The tests share one database and change it, so they run serially in one worker. Each test
  * creates the records it needs (unique names per run) and only relies on the six seed logins.
  */
 const reuse = Boolean(process.env.E2E_REUSE_STACK);
+const proxied = Boolean(process.env.E2E_WEB_PROXY);
 
 export default defineConfig({
   testDir: './tests/e2e/real',
@@ -61,7 +66,8 @@ export default defineConfig({
       stdout: 'ignore',
       stderr: 'pipe',
       env: {
-        VITE_API_BASE_URL: `${API_ORIGIN}/api/v1`,
+        VITE_API_BASE_URL: proxied ? '/api/v1' : `${API_ORIGIN}/api/v1`,
+        VITE_DEV_PROXY_TARGET: proxied ? API_ORIGIN : '',
         VITE_ENABLE_MOCKS: 'false',
         VITE_CACHE_DIR: 'node_modules/.vite-e2e-real',
       },

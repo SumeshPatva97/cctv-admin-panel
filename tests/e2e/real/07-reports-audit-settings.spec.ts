@@ -51,7 +51,11 @@ interface AuditEntry {
 type Filters = Record<string, string>;
 
 /** Every row of a list endpoint for these filters (the API caps a page at 100 rows). */
-async function everyRow<T>(api: ApiSession, path: string, filters: Filters): Promise<{ rows: T[]; meta: Record<string, unknown> & { total: number } }> {
+async function everyRow<T>(
+  api: ApiSession,
+  path: string,
+  filters: Filters,
+): Promise<{ rows: T[]; meta: Record<string, unknown> & { total: number } }> {
   const rows: T[] = [];
   for (let page = 1; ; page += 1) {
     const result = await api.list<T>(path, { ...filters, page, pageSize: 100 });
@@ -70,7 +74,8 @@ function duration(seconds: number): string {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A stat card: label, then its value, then its hint. */
-const card = (label: string, value: string | number) => new RegExp(`${escape(label)}\\s*${escape(String(value))}(?!\\d)`);
+const card = (label: string, value: string | number) =>
+  new RegExp(`${escape(label)}\\s*${escape(String(value))}(?!\\d)`);
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 async function downloadCsv(page: Page): Promise<{ filename: string; header: string; rows: string[] }> {
@@ -84,7 +89,10 @@ async function downloadCsv(page: Page): Promise<{ filename: string; header: stri
 }
 
 test.describe('reports, exports, audit log and settings', () => {
-  test('the attendance report reconciles with the attendance list and with its CSV export', async ({ page, admin }) => {
+  test('the attendance report reconciles with the attendance list and with its CSV export', async ({
+    page,
+    admin,
+  }) => {
     test.slow();
     const errors = trackErrors(page);
     const timezone = (await me(admin)).organization.timezone;
@@ -107,7 +115,8 @@ test.describe('reports, exports, audit log and settings', () => {
     expect(summary.late).toBe(days.rows.filter((day) => day.isLate).length);
     expect(summary.absent).toBe(report.rows.filter((row) => row.status === 'ABSENT').length);
     expect(summary.totalNetWorkSeconds).toBe(sum(days.rows.map((day) => day.netWorkSeconds)));
-    const key = (row: { employeeId: string; localWorkDate: string }) => `${row.employeeId}/${row.localWorkDate}`;
+    const key = (row: { employeeId: string; localWorkDate: string }) =>
+      `${row.employeeId}/${row.localWorkDate}`;
     expect(new Map(attended.map((row) => [key(row), row.netWorkSeconds]))).toEqual(
       new Map(days.rows.map((day) => [key(day), day.netWorkSeconds])),
     );
@@ -198,7 +207,9 @@ test.describe('reports, exports, audit log and settings', () => {
         'Breaks (h:mm),Net work (h:mm),Scheduled (h:mm),Overtime (h:mm),Average net per day (h:mm)',
     );
     expect(csv.rows).toHaveLength(hours.meta.total);
-    expect(csv.rows.map((line) => line.split(',')[0]).sort()).toEqual(hours.rows.map((entry) => entry.employeeCode).sort());
+    expect(csv.rows.map((line) => line.split(',')[0]).sort()).toEqual(
+      hours.rows.map((entry) => entry.employeeCode).sort(),
+    );
 
     // A range the API would refuse (more than 92 days) is explained without sending the request.
     await page.goto(`/reports/working-hours?from=${addDays(to, -120)}&to=${to}`);
@@ -208,9 +219,9 @@ test.describe('reports, exports, audit log and settings', () => {
     // The Working Hours page of the administration menu is the same report.
     await page.goto(`/working-hours?${new URLSearchParams(filters).toString()}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Working Hours' })).toBeVisible();
-    await expect(page.getByRole('table', { name: 'Working hours report' }).getByRole('rowheader')).toHaveCount(
-      Math.min(25, hours.meta.total),
-    );
+    await expect(
+      page.getByRole('table', { name: 'Working hours report' }).getByRole('rowheader'),
+    ).toHaveCount(Math.min(25, hours.meta.total));
     expect(errors).toEqual([]);
   });
 
@@ -220,7 +231,15 @@ test.describe('reports, exports, audit log and settings', () => {
     const figures = page.getByRole('region', { name: 'Key figures' });
     await expect(figures).toContainText('Present today');
     const summary = await admin.get<{
-      attendance: { scheduled: number; present: number; absent: number; late: number; onBreak: number; working: number; completed: number };
+      attendance: {
+        scheduled: number;
+        present: number;
+        absent: number;
+        late: number;
+        onBreak: number;
+        working: number;
+        completed: number;
+      };
     }>('/dashboard/summary');
     await expect(figures).toContainText(card('Present today', summary.attendance.present));
     await expect(figures).toContainText(`of ${summary.attendance.scheduled} scheduled`);
@@ -232,7 +251,10 @@ test.describe('reports, exports, audit log and settings', () => {
     expect(errors).toEqual([]);
   });
 
-  test('sites: create, edit, archive and restore, with the API’s validation on the field', async ({ page, admin }) => {
+  test('sites: create, edit, archive and restore, with the API’s validation on the field', async ({
+    page,
+    admin,
+  }) => {
     const errors = trackErrors(page);
     const name = unique('Site');
     await signIn(page, 'admin', '/settings/sites');
@@ -262,20 +284,30 @@ test.describe('reports, exports, audit log and settings', () => {
 
     await page.getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Archive' }).click();
-    await page.getByRole('alertdialog', { name: 'Archive site' }).getByRole('button', { name: 'Archive' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Archive site' })
+      .getByRole('button', { name: 'Archive' })
+      .click();
     await expectToast(page, `${name} archived`);
     expect((await admin.get<Named>(`/sites/${stored.id}`)).status).toBe('ARCHIVED');
 
     await page.goto(`/settings/sites?status=ARCHIVED&q=${encodeURIComponent(name)}`);
     await page.getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Restore' }).click();
-    await page.getByRole('alertdialog', { name: 'Restore site' }).getByRole('button', { name: 'Restore' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Restore site' })
+      .getByRole('button', { name: 'Restore' })
+      .click();
     await expectToast(page, `${name} restored`);
     expect((await admin.get<Named>(`/sites/${stored.id}`)).status).toBe('ACTIVE');
     expect(errors).toEqual([]);
   });
 
-  test('organization settings: saved by a Super Admin, read-only for an Admin', async ({ page, admin, secondBrowser }) => {
+  test('organization settings: saved by a Super Admin, read-only for an Admin', async ({
+    page,
+    admin,
+    secondBrowser,
+  }) => {
     const errors = trackErrors(page);
     interface Organization {
       name: string;
@@ -304,7 +336,9 @@ test.describe('reports, exports, audit log and settings', () => {
     expect(after).toMatchObject({ name: before.name, timezone: before.timezone });
     expect(after.settings).toMatchObject({ defaultLateGraceMinutes: grace, cameraNoticeText: notice });
     // What the API itself refuses comes back on the nested path the form maps to its fields.
-    expect(await admin.refusal('PATCH', '/organization', { body: { settings: { auditRetentionDays: 5 } } })).toEqual({
+    expect(
+      await admin.refusal('PATCH', '/organization', { body: { settings: { auditRetentionDays: 5 } } }),
+    ).toEqual({
       status: 400,
       code: 'VALIDATION_ERROR',
     });
@@ -321,7 +355,11 @@ test.describe('reports, exports, audit log and settings', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the audit log shows what was just done: who, when, on what, with the details', async ({ page, admin, secondBrowser }) => {
+  test('the audit log shows what was just done: who, when, on what, with the details', async ({
+    page,
+    admin,
+    secondBrowser,
+  }) => {
     test.slow();
     const errors = trackErrors(page);
     const timezone = (await me(admin)).organization.timezone;
@@ -348,11 +386,14 @@ test.describe('reports, exports, audit log and settings', () => {
     await expectToast(page, 'Export downloaded');
 
     // The API recorded each of them against the Admin.
-    const recorded = (await admin.list<AuditEntry>('/audit-logs', { entityId: site.id, sort: 'createdAt:asc' })).data;
+    const recorded = (
+      await admin.list<AuditEntry>('/audit-logs', { entityId: site.id, sort: 'createdAt:asc' })
+    ).data;
     expect(recorded.map((entry) => entry.action)).toEqual(['site.created', 'site.updated']);
     expect(recorded.every((entry) => entry.actor?.email === 'admin@demo.local')).toBe(true);
     expect(Date.parse(recorded[0]!.createdAt)).toBeGreaterThanOrEqual(startedAt - 5_000);
-    const exported = (await admin.list<AuditEntry>('/audit-logs', { action: 'report.exported', pageSize: 1 })).data[0]!;
+    const exported = (await admin.list<AuditEntry>('/audit-logs', { action: 'report.exported', pageSize: 1 }))
+      .data[0]!;
     expect(exported.actor?.email).toBe('admin@demo.local');
     expect(Date.parse(exported.createdAt)).toBeGreaterThanOrEqual(startedAt - 5_000);
 
@@ -365,7 +406,9 @@ test.describe('reports, exports, audit log and settings', () => {
     // Newest first: this sign-in on top, the Admin's export just below it.
     await expect(table.getByRole('row').nth(1)).toContainText('auth.login_succeeded');
     await expect(table.getByRole('row').nth(1)).toContainText('Demo Auditor');
-    await expect(table.getByRole('row').filter({ hasText: 'report.exported' }).first()).toContainText('Demo Admin');
+    await expect(table.getByRole('row').filter({ hasText: 'report.exported' }).first()).toContainText(
+      'Demo Admin',
+    );
 
     // Filtered by action and by actor.
     await auditor.page.getByRole('searchbox', { name: 'Action' }).fill('site.created');

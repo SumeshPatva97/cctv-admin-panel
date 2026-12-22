@@ -22,13 +22,15 @@ Mock mode accepts the seed logins from the API contract (`superadmin@`, `admin@`
 accounts: `mfa@demo.local` (MFA code `123456`) and `newhire@demo.local` (must change
 password). Mock data lives in memory and resets on reload; the mock session survives reloads.
 
-| Script                                          | What it does                                                                     |
-| ----------------------------------------------- | -------------------------------------------------------------------------------- |
-| `npm run dev` / `dev:mock`                      | Dev server against the real API / the in-browser mock API                        |
-| `npm run lint` · `typecheck` · `test` · `build` | The four checks CI requires                                                      |
-| `npm run test:e2e`                              | Playwright (starts `dev:mock` itself; set `E2E_BASE_URL` to target a real stack) |
-| `npm run format`                                | Prettier                                                                         |
-| `npm run api:types`                             | Generate `src/types/api.generated.ts` from `../cctv-api/openapi/openapi.yaml`    |
+| Script                                          | What it does                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `npm run dev` / `dev:mock`                      | Dev server against the real API / the in-browser mock API                     |
+| `npm run lint` · `typecheck` · `test` · `build` | The four checks CI requires                                                   |
+| `npm run test:e2e`                              | Playwright smoke test on the mock API (starts `dev:mock` itself)              |
+| `npm run test:e2e:real`                         | Playwright on the real stack: resets its own database, starts the API and web |
+| `npm run format`                                | Prettier                                                                      |
+| `npm run api:types`                             | Generate `src/types/api.generated.ts` from `../cctv-api/openapi/openapi.yaml` |
+| `npm run api:types:check`                       | Fail when the generated types are older than the OpenAPI document             |
 
 First e2e run on a machine: `npx playwright install chromium`.
 
@@ -40,8 +42,51 @@ First e2e run on a machine: `npx playwright install chromium`.
 | `VITE_APP_NAME`     | `CCTV Admin Panel`             | Shown in the shell and tab titles                   |
 | `VITE_ENABLE_MOCKS` | `false`                        | Development only; compiled out of production builds |
 
+`VITE_DEV_PROXY_TARGET` (development only, unset by default) is read by the dev server, not by
+the app — see the next section.
+
 `VITE_*` values are embedded in the public bundle — never put secrets in them. Only
 `.env.example` is committed.
+
+## Running against the real API
+
+Start `cctv-api` (its README: PostgreSQL, `npm run db:migrate`, `npm run db:seed`,
+`npm run dev` on port 4000) with `APP_ORIGIN=http://localhost:5173`, then `npm run dev` here
+and sign in with a seed login (`admin@demo.local` / `ChangeMe!12345`).
+
+- **Default — two origins.** The app on `http://localhost:5173` calls
+  `VITE_API_BASE_URL=http://localhost:4000/api/v1` directly. The API answers with CORS for
+  `APP_ORIGIN` and sets its session cookies (`cctv_at`, `cctv_rt`, `cctv_csrf`) with
+  `SameSite=Lax`; `localhost:5173` and `localhost:4000` are the same _site_, so the browser
+  sends them, also on the Socket.IO handshake. Open the app as `localhost`, not `127.0.0.1` —
+  that is another site and the API would refuse its origin. The real-stack e2e suite runs this
+  way.
+- **Optional — one origin through the dev proxy.** If a browser or a company policy blocks
+  those cookies, let Vite forward the API:
+
+  ```bash
+  VITE_API_BASE_URL=/api/v1 VITE_DEV_PROXY_TARGET=http://localhost:4000 npm run dev
+  ```
+
+  `/api` and `/socket.io` (WebSocket included) are proxied, the browser only talks to
+  `http://localhost:5173`, and `APP_ORIGIN` stays the same. The client works with both an
+  absolute and a relative base URL; production uses an absolute one (or a reverse proxy).
+
+Every mutation carries the CSRF token (`GET /auth/csrf`, sent back as `X-CSRF-Token`); a
+`401` is answered with one silent `POST /auth/refresh` and a retry; `403 FORBIDDEN` makes the
+app reload `/auth/me`, because a role edit applies to the user's very next request.
+
+### API types
+
+`src/types/api.generated.ts` is generated from `../cctv-api/openapi/openapi.yaml` and is
+never edited by hand; `src/types/api.ts` gives its schemas the names the app uses (thin
+aliases, plus the few things the document cannot express). After an API change:
+
+```bash
+npm run api:types          # regenerate
+npm run typecheck          # every place the contract moved under the app is now an error
+npm run api:types:check    # what the unit suite also checks: generated file == OpenAPI document
+```
 
 ## Structure
 
@@ -55,10 +100,11 @@ src/
   services/       api/ (client), query/ (query client + keys), realtime/ (Socket.IO)
   state/auth/     AuthProvider, hooks, guards
   lib/            env, cn, datetime, chart theme
-  types/api.ts    every contract type (hand-written from cctv-api/docs/API-CONTRACT.md)
+  types/          api.generated.ts (from the API's OpenAPI document), api.ts (the app's names for it)
   mocks/          MSW handlers + in-memory db (dev and tests only)
   test/           test setup and render helpers
-tests/e2e/        Playwright specs
+tests/unit/       checks of the repository itself (Node APIs; e.g. generated types are current)
+tests/e2e/        Playwright: smoke.spec.ts (mock API), real/ (real API + database)
 ```
 
 ## Working in a feature (parallel-work rules)
@@ -190,6 +236,53 @@ server.use(http.get(apiUrl('/employees'), () => apiErrorResponse(500, 'INTERNAL_
 `renderRoute(<Page />, { path, route })` renders one component inside all providers;
 `createWrapper()` is for `renderHook`. The mock database, session, CSRF token and toasts are
 reset after every test.
+
+**Time.** Tests never read the wall clock: every test starts at a fixed instant
+(`src/test/clock.ts`, a working afternoon in the organization timezone) and the mock seeds are
+generated relative to it. To prove a change is independent of date and timezone, move both:
+
+```bash
+TEST_NOW=2026-12-31T18:29:30Z TZ=UTC npm test            # 23:59:30 on New Year's Eve in Asia/Kolkata
+TEST_NOW=2026-11-28T18:31:00Z TZ=Asia/Kolkata npm test   # a Sunday, one minute after local midnight
+```
+
+The unit suite starts at most four workers (one jsdom and one copy of the app per test file);
+more than that exhausts the memory of an ordinary laptop and shows up as random timeouts.
+
+### End-to-end: mock smoke test
+
+`npm run test:e2e` starts `dev:mock` on port 5173 and walks through the main screens
+(`tests/e2e/smoke.spec.ts`). `E2E_TZ` sets the browser timezone and `E2E_NOW` pins the
+browser clock (`E2E_TZ=UTC E2E_NOW=2026-12-31T23:59:30Z npm run test:e2e`); set
+`E2E_BASE_URL` to test an already running server.
+
+### End-to-end: real stack
+
+`npm run test:e2e:real` (`playwright.real.config.ts`, specs in `tests/e2e/real/`) needs the
+`cctv-api` checkout next to this one (`npm ci` done there) and PostgreSQL. It
+
+1. drops and recreates the schema of its **own** database, migrates and seeds it —
+   `E2E_DATABASE_URL`, default `postgresql://app:app@localhost:5433/cctv_crm_int`; the script
+   refuses any database whose name does not end in `_int` or `_e2e`;
+2. starts the API on port 4200 (`E2E_API_PORT`) with generated secrets and
+   `APP_ORIGIN=http://localhost:5173` — the API's `.env` is not used or changed;
+3. starts this app on port 5173 against it and runs the specs serially in Chromium (desktop,
+   plus a phone viewport for the `@mobile` tests). The browser runs in
+   `America/Los_Angeles` on purpose: every time on screen must be the organization's.
+
+| Variable            | Effect                                                                        |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `E2E_REUSE_STACK=1` | Use servers that already run on 4200/5173 (no database reset) — fast reruns   |
+| `E2E_WEB_PROXY=1`   | Run the app through the dev proxy (relative base URL) instead of cross-origin |
+| `E2E_BROWSER_TZ`    | Browser timezone (default `America/Los_Angeles`)                              |
+| `E2E_API_LOG_LEVEL` | Log level of the API under test (default `warn`)                              |
+
+The suite covers sign-in and session handling, navigation and permissions for the six roles,
+the employee's working day, team scope and corrections (with realtime updates between two
+browsers), administration CRUD, users and roles, reports and CSV exports, the audit log,
+settings, and the API's refusals. Each test creates the records it needs under names unique to
+the run and only relies on the six seed logins. `tests/e2e/camera-real/` (cameras and live
+video) has its own configuration.
 
 ## Docker
 

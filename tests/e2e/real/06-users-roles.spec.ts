@@ -14,7 +14,10 @@ interface StoredUser {
 
 /** What the API answers to a `fetch` made by the page itself (cookies included). */
 async function fetchStatus(page: import('@playwright/test').Page, path: string): Promise<number> {
-  return page.evaluate(async (url) => (await fetch(url, { credentials: 'include' })).status, `${API_BASE}${path}`);
+  return page.evaluate(
+    async (url) => (await fetch(url, { credentials: 'include' })).status,
+    `${API_BASE}${path}`,
+  );
 }
 
 test.describe('users, roles and permissions', () => {
@@ -76,7 +79,10 @@ test.describe('users, roles and permissions', () => {
     await expectToast(device.page, 'Password changed. Other devices have been signed out.');
 
     // Now the granted role applies: an auditor reads the audit log and cannot manage users.
-    await device.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit Logs' }).click();
+    await device.page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Audit Logs' })
+      .click();
     await expect(device.page.getByRole('table', { name: 'Audit log entries' })).toBeVisible();
     await device.page.goto('/users-roles/users');
     await expect(device.page.getByRole('table', { name: 'Users' })).toBeVisible();
@@ -86,7 +92,10 @@ test.describe('users, roles and permissions', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the privilege ceiling is explained in the form instead of failing silently', async ({ page, admin }) => {
+  test('the privilege ceiling is explained in the form instead of failing silently', async ({
+    page,
+    admin,
+  }) => {
     const errors = trackErrors(page);
     const email = `e2e.ceiling.${RUN_ID.toLowerCase()}@example.test`;
     await signIn(page, 'admin', '/users-roles/users');
@@ -117,7 +126,9 @@ test.describe('users, roles and permissions', () => {
     const edit = page.getByRole('dialog', { name: 'Edit user' });
     await edit.getByLabel(/^Full name/).fill('Demo Super Admin Renamed');
     await edit.getByRole('button', { name: 'Save changes' }).click();
-    await expect(edit.getByRole('alert')).toContainText('You cannot manage a user who has more privileges than you');
+    await expect(edit.getByRole('alert')).toContainText(
+      'You cannot manage a user who has more privileges than you',
+    );
     await edit.getByRole('button', { name: 'Cancel' }).click();
     const superadmin = (await admin.list<StoredUser>('/users', { q: SEED_USERS.superadmin })).data[0]!;
     expect(superadmin.fullName).toBe('Demo Super Admin');
@@ -129,7 +140,11 @@ test.describe('users, roles and permissions', () => {
     expect(errors).toEqual([]);
   });
 
-  test('a role edit takes effect on the affected user’s next request', async ({ page, admin, secondBrowser }) => {
+  test('a role edit takes effect on the affected user’s next request', async ({
+    page,
+    admin,
+    secondBrowser,
+  }) => {
     test.slow();
     const errors = trackErrors(page);
     const name = unique('Role');
@@ -182,7 +197,10 @@ test.describe('users, roles and permissions', () => {
     await expectToast(holder.page, 'Your access has changed. The menu now shows what you can use.');
     await expect(holder.page.getByText('Error 403')).toBeVisible();
     expect(await navLinks(holder.page, 'Administration')).toEqual(['Audit Logs']);
-    await holder.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit Logs' }).click();
+    await holder.page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Audit Logs' })
+      .click();
     await expect(holder.page.getByRole('table', { name: 'Audit log entries' })).toBeVisible();
     expect(holderErrors).toEqual([]);
 
@@ -246,18 +264,30 @@ test.describe('users, roles and permissions', () => {
 
     await page.getByRole('button', { name: `Actions for ${login.fullName}` }).click();
     await page.getByRole('menuitem', { name: 'Disable' }).click();
-    await page.getByRole('alertdialog', { name: 'Disable user' }).getByRole('button', { name: 'Disable' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Disable user' })
+      .getByRole('button', { name: 'Disable' })
+      .click();
     await expectToast(page, `${login.fullName} disabled`);
     // The open session is cut off and the password no longer signs in.
     expect((await session.refusal('GET', '/auth/me')).status).toBe(401);
     await session.dispose();
     const refused = await ApiSession.anonymous();
-    expect((await refused.refusal('POST', '/auth/login', { body: { email: login.email, password: login.password } })).status).toBe(401);
+    expect(
+      (
+        await refused.refusal('POST', '/auth/login', {
+          body: { email: login.email, password: login.password },
+        })
+      ).status,
+    ).toBe(401);
     await refused.dispose();
 
     await page.getByRole('button', { name: `Actions for ${login.fullName}` }).click();
     await page.getByRole('menuitem', { name: 'Enable' }).click();
-    await page.getByRole('alertdialog', { name: 'Enable user' }).getByRole('button', { name: 'Enable' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Enable user' })
+      .getByRole('button', { name: 'Enable' })
+      .click();
     await expectToast(page, `${login.fullName} enabled`);
     const again = await ApiSession.login(login.email, login.password);
     await again.dispose();

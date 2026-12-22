@@ -18,7 +18,11 @@ interface Answer {
  * A request made by the page itself — the browser decides which cookies go along, exactly as
  * for the app's own calls. `csrf: 'valid'` fetches a token first, like the app does.
  */
-async function browserCall(page: Page, call: Call, csrf: 'valid' | 'none' | 'bogus' = 'valid'): Promise<Answer> {
+async function browserCall(
+  page: Page,
+  call: Call,
+  csrf: 'valid' | 'none' | 'bogus' = 'valid',
+): Promise<Answer> {
   return page.evaluate(
     async ({ base, call, csrf }) => {
       const headers: Record<string, string> = {};
@@ -26,7 +30,9 @@ async function browserCall(page: Page, call: Call, csrf: 'valid' | 'none' | 'bog
         headers['Content-Type'] = 'application/json';
         if (csrf === 'valid') {
           const response = await fetch(`${base}/auth/csrf`, { credentials: 'include' });
-          headers['X-CSRF-Token'] = ((await response.json()) as { data: { csrfToken: string } }).data.csrfToken;
+          headers['X-CSRF-Token'] = (
+            (await response.json()) as { data: { csrfToken: string } }
+          ).data.csrfToken;
         } else if (csrf === 'bogus') {
           headers['X-CSRF-Token'] = 'not-a-token';
         }
@@ -47,7 +53,9 @@ async function browserCall(page: Page, call: Call, csrf: 'valid' | 'none' | 'bog
 const describe = (call: Call) => `${call.method} ${call.path}`;
 
 test.describe('the API refuses what the browser is not entitled to', () => {
-  test('without a session every call is 401, and the app sends the visitor to the login form', async ({ page }) => {
+  test('without a session every call is 401, and the app sends the visitor to the login form', async ({
+    page,
+  }) => {
     const today = localDate('UTC');
     await page.goto('/login');
     const reads = [
@@ -77,11 +85,19 @@ test.describe('the API refuses what the browser is not entitled to', () => {
       });
     }
     const writes: Call[] = [
-      { method: 'POST', path: '/employees', body: { employeeCode: 'X-1', firstName: 'No', lastName: 'Session' } },
+      {
+        method: 'POST',
+        path: '/employees',
+        body: { employeeCode: 'X-1', firstName: 'No', lastName: 'Session' },
+      },
       { method: 'POST', path: '/users', body: {} },
       { method: 'POST', path: '/attendance/check-in', body: {} },
       { method: 'POST', path: '/attendance/adjustments', body: {} },
-      { method: 'POST', path: '/reports/exports', body: { report: 'attendance', filters: { from: today, to: today } } },
+      {
+        method: 'POST',
+        path: '/reports/exports',
+        body: { report: 'attendance', filters: { from: today, to: today } },
+      },
       { method: 'PATCH', path: '/organization', body: { name: 'Taken Over' } },
       { method: 'POST', path: '/auth/change-password', body: { currentPassword: 'a', newPassword: 'b' } },
     ];
@@ -94,14 +110,21 @@ test.describe('the API refuses what the browser is not entitled to', () => {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 
-  test('each role is refused the calls its permissions do not cover', async ({ page, admin, secondBrowser }) => {
+  test('each role is refused the calls its permissions do not cover', async ({
+    page,
+    admin,
+    secondBrowser,
+  }) => {
     test.slow();
     const timezone = (await me(admin)).organization.timezone;
     const today = localDate(timezone);
     const range = `from=${addDays(today, -7)}&to=${today}`;
     const employeeRole = await systemRole(admin, 'EMPLOYEE');
     const department = (await admin.list<{ id: string }>('/departments', { pageSize: 1 })).data[0]!;
-    const outsider = await createEmployee(admin, { firstName: 'Outside', jobTitle: 'Not on the manager’s team' });
+    const outsider = await createEmployee(admin, {
+      firstName: 'Outside',
+      jobTitle: 'Not on the manager’s team',
+    });
     const newEmployee = { employeeCode: `SEC-${Date.now()}`, firstName: 'Should', lastName: 'Not Exist' };
     const adjustment = {
       employeeId: outsider.id,
@@ -153,23 +176,39 @@ test.describe('the API refuses what the browser is not entitled to', () => {
         get('/audit-logs'),
         get('/organization'),
         { method: 'POST', path: '/employees', body: newEmployee },
-        { method: 'PATCH', path: `/departments/${department.id}`, body: { description: 'Changed by a manager' } },
+        {
+          method: 'PATCH',
+          path: `/departments/${department.id}`,
+          body: { description: 'Changed by a manager' },
+        },
         { method: 'POST', path: '/attendance/adjustments', body: adjustment },
         { method: 'POST', path: '/users', body: {} },
       ],
       auditor: [
         { method: 'POST', path: '/employees', body: newEmployee },
-        { method: 'PATCH', path: `/departments/${department.id}`, body: { description: 'Changed by an auditor' } },
+        {
+          method: 'PATCH',
+          path: `/departments/${department.id}`,
+          body: { description: 'Changed by an auditor' },
+        },
         { method: 'POST', path: '/sites', body: { name: 'Should Not Exist' } },
         { method: 'POST', path: '/users', body: {} },
-        { method: 'POST', path: '/roles', body: { name: 'Should Not Exist', dataScope: 'SELF', permissions: [] } },
+        {
+          method: 'POST',
+          path: '/roles',
+          body: { name: 'Should Not Exist', dataScope: 'SELF', permissions: [] },
+        },
         { method: 'POST', path: '/attendance/adjustments', body: adjustment },
         { method: 'POST', path: '/attendance/check-in', body: {} },
         { method: 'POST', path: '/reports/exports', body: exportRequest },
         { method: 'PATCH', path: '/organization', body: { name: 'Taken Over' } },
       ],
       admin: [
-        { method: 'POST', path: '/roles', body: { name: 'Should Not Exist', dataScope: 'SELF', permissions: [] } },
+        {
+          method: 'POST',
+          path: '/roles',
+          body: { name: 'Should Not Exist', dataScope: 'SELF', permissions: [] },
+        },
         { method: 'PATCH', path: `/roles/${employeeRole.id}`, body: { description: 'Changed by an admin' } },
         { method: 'DELETE', path: `/roles/${employeeRole.id}` },
         { method: 'PATCH', path: '/organization', body: { name: 'Taken Over' } },
@@ -193,7 +232,9 @@ test.describe('the API refuses what the browser is not entitled to', () => {
     expect((await browserCall(page, get(`/employees/${outsider.id}`))).status).toBe(404);
     expect((await browserCall(page, get(`/attendance?employeeId=${outsider.id}&${range}`))).status).toBe(200);
     const visible = await page.evaluate(
-      async (url) => ((await (await fetch(url, { credentials: 'include' })).json()) as { meta: { total: number } }).meta.total,
+      async (url) =>
+        ((await (await fetch(url, { credentials: 'include' })).json()) as { meta: { total: number } }).meta
+          .total,
       `${API_BASE}/employees?q=${outsider.employeeCode}`,
     );
     expect(visible).toBe(0);
@@ -206,7 +247,10 @@ test.describe('the API refuses what the browser is not entitled to', () => {
     expect((await admin.get<{ name: string }>('/organization')).name).not.toBe('Taken Over');
   });
 
-  test('a change without the CSRF token is refused, also for a signed-in administrator', async ({ page, admin }) => {
+  test('a change without the CSRF token is refused, also for a signed-in administrator', async ({
+    page,
+    admin,
+  }) => {
     await signIn(page, 'admin', '/account/security');
     const create: Call = { method: 'POST', path: '/departments', body: { name: 'Forged Department' } };
     expect(await browserCall(page, create, 'none')).toEqual({ status: 403, code: 'CSRF_FAILED' });
@@ -220,13 +264,21 @@ test.describe('the API refuses what the browser is not entitled to', () => {
     expect((await browserCall(page, { method: 'GET', path: '/auth/me' })).status).toBe(200);
   });
 
-  test('a page of another site can neither read the API nor act with the user’s session', async ({ page, admin }) => {
+  test('a page of another site can neither read the API nor act with the user’s session', async ({
+    page,
+    admin,
+  }) => {
     await signIn(page, 'admin', '/account/security');
     await expect(page.getByRole('form', { name: 'Password' })).toBeVisible();
 
-    await page.context().route('http://other-site.example/**', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Another site</title><p>hello</p>' }),
-    );
+    await page
+      .context()
+      .route('http://other-site.example/**', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><title>Another site</title><p>hello</p>',
+        }),
+      );
     const foreign = await page.context().newPage();
     await foreign.goto('http://other-site.example/');
     const outcome = await foreign.evaluate(async (base) => {
