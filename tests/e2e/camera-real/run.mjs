@@ -11,6 +11,9 @@
  *    app on :5174 against that API),
  * 3. stops everything the lab started (`stop-all.ps1`) — unless `--keep` is given.
  *
+ * `CAMERA_REAL_PROXY=1` runs the app through the dev server's proxy (one origin) instead of
+ * cross-origin.
+ *
  * Windows only (the lab scripts are PowerShell). Needs the pinned tools of
  * `cctv-api/scripts/streaming/install-tools.ps1` and Microsoft Edge.
  */

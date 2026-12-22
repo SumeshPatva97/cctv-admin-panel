@@ -1,5 +1,5 @@
 import { ApiSession, expect, signIn, test, tileOf, trackErrors, type CameraRecord } from './support/fixtures';
-import { API_BASE } from './support/lab';
+import { BROWSER_API_BASE } from './support/lab';
 
 /**
  * Who sees which camera, on the real API: the operator's role is granted on the site
@@ -22,7 +22,7 @@ test.describe('camera scope in the web app', () => {
 
     // Cameras: every row is a Head Office camera; nothing to manage; no connection details.
     const listed = page.waitForResponse(
-      (response) => response.url().startsWith(`${API_BASE}/cameras?`) && response.status() === 200,
+      (response) => response.url().startsWith(`${BROWSER_API_BASE}/cameras?`) && response.status() === 200,
     );
     await signIn(page, 'operator', '/cameras');
     const fromApi = (await (await listed).json()) as { data: CameraRecord[]; meta: { total: number } };
@@ -49,7 +49,9 @@ test.describe('camera scope in the web app', () => {
     await expect(page.getByRole('heading', { name: 'Assigned users' })).toHaveCount(0);
 
     // Another site's camera by direct URL: the not-found state (the API answers 404, not 403).
-    const refused = page.waitForResponse((response) => response.url() === `${API_BASE}/cameras/${dock.id}`);
+    const refused = page.waitForResponse(
+      (response) => response.url() === `${BROWSER_API_BASE}/cameras/${dock.id}`,
+    );
     await page.goto(`/cameras/${dock.id}`);
     expect((await refused).status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1, name: 'Camera not found' })).toBeVisible();

@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { API_BASE, WEB_ORIGIN, WEB_PORT, probeStack } from './support/lab';
+import { API_BASE, API_ORIGIN, PROXIED, WEB_ORIGIN, WEB_PORT, probeStack } from './support/lab';
 
 /**
  * Camera end-to-end tests on the REAL stack: this web app (Vite dev server, no mocks) →
@@ -21,6 +21,10 @@ import { API_BASE, WEB_ORIGIN, WEB_PORT, probeStack } from './support/lab';
  *   (`cctv_crm_cam_e2e`), and several of them change the lab (stop a camera stream, disable a
  *   camera, restart the API with a short session lifetime).
  * - Ports: web 5174, API 4100 (the web-integration suite uses 5173 / 4200).
+ * - The browser calls the API cross-origin (http://localhost:5174 → :4100), as in development.
+ *   `CAMERA_REAL_PROXY=1` runs the same suite through the dev server's proxy instead (relative
+ *   `VITE_API_BASE_URL=/api/v1`, `VITE_DEV_PROXY_TARGET`); stop a dev server left on 5174 in the
+ *   other mode first, because a running one is reused.
  */
 
 // Probe once: the workers inherit the answer through the environment.
@@ -64,13 +68,20 @@ export default defineConfig({
   ],
   webServer: stackUp
     ? {
-        command: `npm run dev -- --port ${WEB_PORT} --strictPort`,
+        // --bypass-lock: another dev server of this checkout may be running on another port.
+        command: `npm run dev -- --port ${WEB_PORT} --strictPort --bypass-lock`,
         url: WEB_ORIGIN,
         reuseExistingServer: true,
         timeout: 120_000,
         stdout: 'ignore',
         stderr: 'pipe',
-        env: { VITE_API_BASE_URL: API_BASE, VITE_ENABLE_MOCKS: 'false' },
+        env: {
+          VITE_API_BASE_URL: PROXIED ? '/api/v1' : API_BASE,
+          VITE_DEV_PROXY_TARGET: PROXIED ? API_ORIGIN : '',
+          VITE_ENABLE_MOCKS: 'false',
+          // Its own dependency cache, so it never rewrites the one of a developer's dev server.
+          VITE_CACHE_DIR: 'node_modules/.vite-e2e-camera',
+        },
       }
     : undefined,
 });

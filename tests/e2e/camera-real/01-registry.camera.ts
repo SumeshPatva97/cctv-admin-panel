@@ -11,8 +11,10 @@ import {
 } from './support/fixtures';
 import {
   API_BASE,
-  API_ORIGIN,
+  BROWSER_API_BASE,
+  BROWSER_API_ORIGIN,
   FAKE_CAMERA,
+  PROXIED,
   SEED_PASSWORD,
   SEED_USERS,
   WEB_ORIGIN,
@@ -21,7 +23,8 @@ import {
 
 /**
  * Camera management against the real API: the browser on http://localhost:5174 talks to the
- * API on http://localhost:4100 (another origin), an administrator registers a camera through
+ * API on http://localhost:4100 (another origin; with `CAMERA_REAL_PROXY=1` through the dev
+ * server's proxy instead), an administrator registers a camera through
  * the form, tests the connection through the real gateway, and nothing secret is shown back.
  */
 
@@ -31,7 +34,7 @@ const WRONG_PASSWORD = 'definitely-not-the-password';
 function recordApiResponses(page: Page): { url: string; status: number; body: string }[] {
   const seen: { url: string; status: number; body: string }[] = [];
   page.on('response', (response) => {
-    if (!response.url().startsWith(API_BASE)) return;
+    if (!response.url().startsWith(BROWSER_API_BASE)) return;
     void response
       .text()
       .then((body) => seen.push({ url: response.url(), status: response.status(), body }))
@@ -48,16 +51,17 @@ test.describe('camera registry on the real stack', () => {
     await api.dispose();
   });
 
-  test('the dev setup works across origins: form sign-in, cookies, CORS, CSRF and the realtime socket', async ({
+  test('the dev setup works (two origins, or the dev proxy): form sign-in, cookies, CORS, CSRF and the realtime socket', async ({
     page,
     context,
   }) => {
     const errors = trackErrors(page);
     const socket = page.waitForEvent('websocket', (ws) =>
-      ws.url().includes(`:${new URL(API_ORIGIN).port}/socket.io`),
+      ws.url().includes(`:${new URL(BROWSER_API_ORIGIN).port}/socket.io`),
     );
     const loginResponse = page.waitForResponse(
-      (response) => response.url() === `${API_BASE}/auth/login` && response.request().method() === 'POST',
+      (response) =>
+        response.url() === `${BROWSER_API_BASE}/auth/login` && response.request().method() === 'POST',
     );
 
     await page.goto('/cameras');
@@ -66,15 +70,17 @@ test.describe('camera registry on the real stack', () => {
     await page.getByLabel('Password', { exact: true }).fill(SEED_PASSWORD);
     await page.getByRole('button', { name: 'Sign in' }).click();
 
-    // The API allows exactly this origin, with credentials.
     const login = await loginResponse;
     expect(login.status()).toBe(200);
-    const headers = await login.allHeaders();
-    expect(headers['access-control-allow-origin']).toBe(WEB_ORIGIN);
-    expect(headers['access-control-allow-credentials']).toBe('true');
+    if (!PROXIED) {
+      // Two origins: the API allows exactly this one, with credentials.
+      const headers = await login.allHeaders();
+      expect(headers['access-control-allow-origin']).toBe(WEB_ORIGIN);
+      expect(headers['access-control-allow-credentials']).toBe('true');
+    }
     // The mutation carried the CSRF header that matches the readable cookie.
     // Asked for the refresh path, or the path-scoped refresh cookie would not be listed.
-    const cookies = await context.cookies(`${API_BASE}/auth/refresh`);
+    const cookies = await context.cookies(`${BROWSER_API_BASE}/auth/refresh`);
     const cookie = (name: string) => cookies.find((candidate) => candidate.name === name);
     expect(await login.request().headerValue('x-csrf-token')).toBe(cookie('cctv_csrf')?.value);
     expect(cookie('cctv_at')).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
@@ -84,7 +90,8 @@ test.describe('camera registry on the real stack', () => {
     // Signed in and back on the page that was asked for; data arrives with the cookie.
     await expect(page.getByRole('heading', { level: 1, name: 'Cameras' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Cameras' }).getByRole('rowheader').first()).toBeVisible();
-    // The Socket.IO connection to the API origin is a real websocket (cookie-authenticated).
+    // The Socket.IO connection (to the API origin, or through the proxy) is a real websocket,
+    // authenticated by the cookie.
     expect((await socket).url()).toContain('/socket.io');
 
     // Another origin gets neither CORS headers nor a mutation through, even with the cookies.

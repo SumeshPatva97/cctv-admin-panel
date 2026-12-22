@@ -26,6 +26,15 @@ export const WEB_PORT = Number(process.env.CAMERA_E2E_WEB_PORT ?? 5174);
 export const API_ORIGIN = `http://localhost:${API_PORT}`;
 export const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
 export const API_BASE = `${API_ORIGIN}/api/v1`;
+/**
+ * `CAMERA_REAL_PROXY=1`: the app reaches the API through the dev server's own proxy
+ * (`VITE_DEV_PROXY_TARGET` in `vite.config.ts`, one origin) instead of cross-origin. Video comes
+ * straight from the gateway either way.
+ */
+export const PROXIED = Boolean(process.env.CAMERA_REAL_PROXY);
+/** Where the BROWSER sends its API requests; the tests' own API client always uses `API_BASE`. */
+export const BROWSER_API_ORIGIN = PROXIED ? WEB_ORIGIN : API_ORIGIN;
+export const BROWSER_API_BASE = `${BROWSER_API_ORIGIN}/api/v1`;
 export const GATEWAY_ORIGIN = `http://localhost:${process.env.MEDIAMTX_WEBRTC_PORT ?? 8889}`;
 const CONTROL_URL = `http://127.0.0.1:${process.env.MEDIAMTX_CONTROL_PORT ?? 9997}`;
 
