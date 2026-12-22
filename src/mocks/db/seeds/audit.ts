@@ -14,7 +14,7 @@ interface SeedEvent {
   action: string;
   entityType: string;
   entityId: string | null;
-  metadata: unknown;
+  metadata: Record<string, unknown> | null;
 }
 
 const EVENTS: SeedEvent[] = [
@@ -184,7 +184,7 @@ export function recordAudit(
   action: string,
   entityType: string,
   entityId: string | null,
-  metadata: unknown = null,
+  metadata: Record<string, unknown> | null = null,
   requestId: string | null = null,
 ): void {
   auditLogs.insert({

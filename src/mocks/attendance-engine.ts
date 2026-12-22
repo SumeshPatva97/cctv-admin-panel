@@ -312,7 +312,7 @@ function addEvent(
   eventType: EventRow['eventType'],
   atMs: number,
   actor: UserRow,
-  options: { clientTime?: string | null; note?: string | null; metadata?: unknown; source?: EventRow['source'] } = {},
+  options: { clientTime?: string | null; note?: string | null; metadata?: Record<string, unknown> | null; source?: EventRow['source'] } = {},
 ) {
   attendanceEvents.insert({
     id: newId(),

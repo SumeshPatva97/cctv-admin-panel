@@ -53,7 +53,7 @@ export interface EventRow {
   source: AttendanceSource;
   actorUserId: string | null;
   note: string | null;
-  metadata: unknown;
+  metadata: Record<string, unknown> | null;
 }
 
 export interface CorrectionRow {

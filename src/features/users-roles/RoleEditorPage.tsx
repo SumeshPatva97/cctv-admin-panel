@@ -28,7 +28,7 @@ import { NotFoundPage } from '@/routes/pages/NotFoundPage';
 import { getErrorMessage, isApiError } from '@/services/api';
 import { qk } from '@/services/query/queryKeys';
 import { useAuth, usePermissions } from '@/state/auth';
-import type { Permission, Role } from '@/types/api';
+import type { Permission, PermissionKey, Role } from '@/types/api';
 import { rolesApi, usePermissionCatalog, useRole } from './api';
 import { DATA_SCOPE_OPTIONS, buildPermissionMatrix, type MatrixCell } from './permissionGroups';
 
@@ -196,7 +196,8 @@ function RoleForm({ role, catalog }: { role: Role | null; catalog: readonly Perm
         description: values.description || null,
         dataScope: values.dataScope,
         isPrivileged: values.isPrivileged,
-        permissions: values.permissions,
+        // The checkboxes are built from the API's own catalog (GET /permissions).
+        permissions: values.permissions as PermissionKey[],
       };
       return role ? rolesApi.update(role.id, body) : rolesApi.create(body);
     },

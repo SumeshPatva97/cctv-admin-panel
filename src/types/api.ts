@@ -1,13 +1,26 @@
 /**
- * Hand-written API contract types (cctv-api/docs/API-CONTRACT.md, v1).
+ * API contract types — thin aliases of `api.generated.ts`.
  *
- * This file is the frontend's working copy of the contract until the API publishes
- * `openapi/openapi.yaml`; at integration time run `npm run api:types` and reconcile
- * against `api.generated.ts`.
+ * `api.generated.ts` is generated from the API's OpenAPI document
+ * (`cctv-api/openapi/openapi.yaml`, itself generated from the API's Zod schemas) by
+ * `npm run api:types`. Application code imports the names below, never the generated file, so a
+ * change of the contract becomes a TypeScript error exactly where the app relies on the old
+ * shape. `npm run api:types:check` (and a unit test) fail while the generated file is stale.
+ *
+ * Only what the document does not describe is written by hand here: the realtime events (§9),
+ * the ordered permission catalog, and two details marked "OpenAPI gap" below. Add a type here by aliasing a generated schema.
  *
  * Conventions: timestamps are ISO 8601 UTC strings, calendar dates are `YYYY-MM-DD`,
  * local times are `HH:mm`, ids are UUID strings.
  */
+import type { components, paths } from './api.generated';
+
+type Schemas = components['schemas'];
+
+/** Query parameters a `GET` endpoint accepts, e.g. `QueryOf<'/api/v1/employees'>`. */
+type QueryOf<P extends keyof paths> = paths[P] extends { get: { parameters: { query?: infer Q } } }
+  ? NonNullable<Q>
+  : never;
 
 /* ------------------------------------------------------------------ */
 /* Primitives                                                          */
@@ -26,39 +39,16 @@ export type LocalTime = string;
 /* §1 Envelopes and errors                                             */
 /* ------------------------------------------------------------------ */
 
-export type PageMeta = { page: number; pageSize: number; total: number; totalPages: number };
+export type PageMeta = Schemas['PaginationMeta'];
 
 export type ApiResource<T> = { data: T };
 export type ApiList<T, M extends PageMeta = PageMeta> = { data: T[]; meta: M };
 
-export const API_ERROR_CODES = [
-  'VALIDATION_ERROR',
-  'IDEMPOTENCY_KEY_REQUIRED',
-  'UNAUTHENTICATED',
-  'INVALID_CREDENTIALS',
-  'SESSION_REVOKED',
-  'FORBIDDEN',
-  'CSRF_FAILED',
-  'MFA_ENROLLMENT_REQUIRED',
-  'PASSWORD_CHANGE_REQUIRED',
-  'NOT_FOUND',
-  'CONFLICT',
-  'INVALID_STATE_TRANSITION',
-  'IDEMPOTENCY_KEY_REUSED',
-  'IDEMPOTENCY_IN_PROGRESS',
-  'UNPROCESSABLE',
-  'ACCOUNT_LOCKED',
-  'RATE_LIMITED',
-  'INTERNAL_ERROR',
-  'STREAMING_UNAVAILABLE',
-] as const;
-
-export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+export type ApiErrorCode = Schemas['ErrorResponse']['error']['code'];
 
 /** `details[]` entry. Validation/conflict errors carry `path` + `message`; lockout carries `retryAfterSeconds`. */
-export type ApiErrorDetail = {
-  path?: string;
-  message?: string;
+export type ApiErrorDetail = Schemas['ErrorResponse']['error']['details'][number] & {
+  /** `423 ACCOUNT_LOCKED` only (OpenAPI gap: not described in the document). */
   retryAfterSeconds?: number;
   [key: string]: unknown;
 };
@@ -76,7 +66,7 @@ export type ApiErrorBody = {
 export type ListQuery = {
   page?: number;
   pageSize?: number;
-  /** `field:asc` | `field:desc` (per-endpoint allowlist). */
+  /** `field:asc` | `field:desc` (per-endpoint allowlist; not every list can be sorted). */
   sort?: string;
   q?: string;
 };
@@ -85,48 +75,32 @@ export type ListQuery = {
 /* §2 Authentication                                                   */
 /* ------------------------------------------------------------------ */
 
-export type DataScope = 'ORGANIZATION' | 'TEAM' | 'SELF';
+export type Me = Schemas['Me'];
+export type MeRole = Me['roles'][number];
+export type MeEmployee = NonNullable<Me['employee']>;
+export type DataScope = MeRole['dataScope'];
 
-export type MeRole = { id: Id; key: string | null; name: string; siteId: Id | null; dataScope: DataScope };
-
-export type MeEmployee = {
-  id: Id;
-  employeeCode: string;
-  firstName: string;
-  lastName: string;
-  departmentId: Id | null;
-  siteId: Id | null;
-};
-
-export type Me = {
-  id: Id;
-  email: string;
-  fullName: string;
-  organization: { id: Id; name: string; timezone: string };
-  roles: MeRole[];
-  /** Union of permission keys across all grants (UI hint only; the API enforces). */
-  permissions: string[];
-  employee: MeEmployee | null;
-  mfaEnabled: boolean;
-  mfaEnrollmentRequired: boolean;
-  mustChangePassword: boolean;
-};
-
-export type CsrfResponse = { csrfToken: string };
-export type LoginRequest = { email: string; password: string };
-export type LoginSuccess = { user: Me };
-export type LoginMfaChallenge = { mfaRequired: true; mfaToken: string };
-export type LoginResponse = LoginSuccess | LoginMfaChallenge;
-export type MfaVerifyRequest = { mfaToken: string; code: string };
-export type ChangePasswordRequest = { currentPassword: string; newPassword: string };
-export type MfaSetupResponse = { otpauthUrl: string; secret: string };
-export type MfaEnableRequest = { code: string };
-export type MfaDisableRequest = { password: string; code: string };
+export type CsrfResponse = Schemas['CsrfToken'];
+export type LoginRequest = Schemas['LoginRequest'];
+export type LoginSuccess = Schemas['SessionResponse'];
+export type LoginMfaChallenge = Schemas['MfaChallenge'];
+export type LoginResponse = Schemas['LoginResponse'];
+export type MfaVerifyRequest = Schemas['MfaVerifyRequest'];
+export type ChangePasswordRequest = Schemas['ChangePasswordRequest'];
+export type MfaSetupResponse = Schemas['MfaSetupResponse'];
+export type MfaEnableRequest = Schemas['MfaEnableRequest'];
+export type MfaDisableRequest = Schemas['MfaDisableRequest'];
 
 /* ------------------------------------------------------------------ */
 /* §3 Permissions                                                      */
 /* ------------------------------------------------------------------ */
 
+export type PermissionKey = Schemas['CreateRoleRequest']['permissions'][number];
+
+/**
+ * The permission catalog in display order. `satisfies` rejects a key the API does not know;
+ * the check below it rejects a key of the API that is missing here.
+ */
 export const PERMISSION_KEYS = [
   'dashboard:view',
   'employees:read',
@@ -153,9 +127,11 @@ export const PERMISSION_KEYS = [
   'audit:read',
   'settings:read',
   'settings:manage',
-] as const;
+] as const satisfies readonly PermissionKey[];
 
-export type PermissionKey = (typeof PERMISSION_KEYS)[number];
+type MissingPermissionKeys = Exclude<PermissionKey, (typeof PERMISSION_KEYS)[number]>;
+/** Fails to compile when the API's catalog has a key that `PERMISSION_KEYS` lacks. */
+export const PERMISSION_KEYS_ARE_COMPLETE: [MissingPermissionKeys] extends [never] ? true : never = true;
 
 export type SystemRoleKey =
   'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' | 'SECURITY_OPERATOR' | 'EMPLOYEE' | 'AUDITOR';
@@ -164,693 +140,184 @@ export type SystemRoleKey =
 /* §4 Organization, sites, users, roles                                */
 /* ------------------------------------------------------------------ */
 
-export type OrganizationSettings = {
-  enforceMfaForPrivilegedRoles: boolean;
-  defaultLateGraceMinutes: number;
-  auditRetentionDays: number;
-  cameraNoticeText: string;
-};
+export type Organization = Schemas['Organization'];
+export type OrganizationSettings = Organization['settings'];
+export type UpdateOrganizationRequest = Schemas['UpdateOrganizationRequest'];
 
-export type Organization = {
-  id: Id;
-  name: string;
-  timezone: string;
-  status: 'ACTIVE' | 'SUSPENDED';
-  settings: OrganizationSettings;
-};
+export type Site = Schemas['Site'];
+export type SiteStatus = Site['status'];
+export type CreateSiteRequest = Schemas['CreateSiteRequest'];
+export type UpdateSiteRequest = Schemas['UpdateSiteRequest'];
+export type SiteListQuery = QueryOf<'/api/v1/sites'>;
 
-export type UpdateOrganizationRequest = {
-  name?: string;
-  timezone?: string;
-  settings?: Partial<OrganizationSettings>;
-};
+export type RoleGrant = Schemas['RoleGrant'];
 
-export type SiteStatus = 'ACTIVE' | 'ARCHIVED';
+export type User = Schemas['User'];
+export type UserStatus = User['status'];
+export type UserRole = User['roles'][number];
+export type CreateUserRequest = Schemas['CreateUserRequest'];
+export type UpdateUserRequest = Schemas['UpdateUserRequest'];
+export type ResetPasswordRequest = Schemas['ResetPasswordRequest'];
+export type UserListQuery = QueryOf<'/api/v1/users'>;
 
-export type Site = {
-  id: Id;
-  name: string;
-  address: string | null;
-  timezone: string | null;
-  status: SiteStatus;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
+export type Role = Schemas['Role'];
+export type CreateRoleRequest = Schemas['CreateRoleRequest'];
+export type UpdateRoleRequest = Schemas['UpdateRoleRequest'];
 
-export type CreateSiteRequest = { name: string; address?: string | null; timezone?: string | null };
-export type UpdateSiteRequest = Partial<CreateSiteRequest> & { status?: SiteStatus };
-export type SiteListQuery = ListQuery & { status?: SiteStatus };
-
-export type RoleGrant = { roleId: Id; siteId: Id | null };
-
-export type UserStatus = 'ACTIVE' | 'DISABLED';
-
-export type UserRole = { id: Id; key: string | null; name: string; siteId: Id | null };
-
-export type User = {
-  id: Id;
-  email: string;
-  fullName: string;
-  status: UserStatus;
-  mfaEnabled: boolean;
-  mustChangePassword: boolean;
-  lastLoginAt: IsoDateTime | null;
-  roles: UserRole[];
-  employee: { id: Id; employeeCode: string; firstName: string; lastName: string } | null;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type CreateUserRequest = {
-  email: string;
-  fullName: string;
-  password: string;
-  roles: RoleGrant[];
-  employeeId?: Id;
-};
-
-export type UpdateUserRequest = {
-  fullName?: string;
-  status?: UserStatus;
-  roles?: RoleGrant[];
-  employeeId?: Id | null;
-};
-
-export type ResetPasswordRequest = { newPassword: string };
-export type UserListQuery = ListQuery & { status?: UserStatus; roleId?: Id };
-
-export type Role = {
-  id: Id;
-  key: string | null;
-  name: string;
-  description: string | null;
-  dataScope: DataScope;
-  isSystem: boolean;
-  isPrivileged: boolean;
-  permissions: string[];
-  userCount: number;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type CreateRoleRequest = {
-  name: string;
-  description?: string | null;
-  dataScope: DataScope;
-  isPrivileged?: boolean;
-  permissions: string[];
-};
-
-export type UpdateRoleRequest = Partial<CreateRoleRequest>;
-
-export type Permission = { key: string; description: string };
+export type Permission = Schemas['Permission'];
 
 /* ------------------------------------------------------------------ */
 /* §5 Departments, employees, shifts                                   */
 /* ------------------------------------------------------------------ */
 
-export type PersonRef = { id: Id; firstName: string; lastName: string };
+export type Department = Schemas['Department'];
+export type DepartmentStatus = Department['status'];
+export type PersonRef = NonNullable<Department['manager']>;
+export type CreateDepartmentRequest = Schemas['CreateDepartmentRequest'];
+export type UpdateDepartmentRequest = Schemas['UpdateDepartmentRequest'];
+export type DepartmentListQuery = QueryOf<'/api/v1/departments'>;
 
-export type DepartmentStatus = 'ACTIVE' | 'ARCHIVED';
+export type Employee = Schemas['Employee'];
+export type EmployeeStatus = Employee['status'];
+export type EmployeeCurrentShift = NonNullable<Employee['currentShift']>;
+export type CreateEmployeeRequest = Schemas['CreateEmployeeRequest'];
+export type UpdateEmployeeRequest = Schemas['UpdateEmployeeRequest'];
+export type EmployeeListQuery = QueryOf<'/api/v1/employees'>;
 
-export type Department = {
-  id: Id;
-  name: string;
-  description: string | null;
-  siteId: Id | null;
-  managerEmployeeId: Id | null;
-  manager: PersonRef | null;
-  employeeCount: number;
-  status: DepartmentStatus;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
+export type BreakPolicy = Schemas['BreakPolicy'];
+export type BreakType = BreakPolicy['paidBreakTypes'][number];
 
-export type CreateDepartmentRequest = {
-  name: string;
-  description?: string | null;
-  siteId?: Id | null;
-  managerEmployeeId?: Id | null;
-};
+export type Shift = Schemas['Shift'];
+export type ShiftStatus = Shift['status'];
+export type CreateShiftRequest = Schemas['CreateShiftRequest'];
+export type UpdateShiftRequest = Schemas['UpdateShiftRequest'];
+export type ShiftListQuery = QueryOf<'/api/v1/shifts'>;
 
-export type UpdateDepartmentRequest = Partial<CreateDepartmentRequest>;
-export type DepartmentListQuery = ListQuery & { status?: DepartmentStatus; siteId?: Id };
-
-export type EmployeeStatus = 'ACTIVE' | 'INACTIVE' | 'TERMINATED';
-
-export type ShiftRef = { id: Id; name: string; startLocalTime: LocalTime; endLocalTime: LocalTime };
-
-export type EmployeeCurrentShift = {
-  assignmentId: Id;
-  shiftId: Id;
-  name: string;
-  startLocalTime: LocalTime;
-  endLocalTime: LocalTime;
-};
-
-export type Employee = {
-  id: Id;
-  employeeCode: string;
-  firstName: string;
-  lastName: string;
-  email: string | null;
-  phone: string | null;
-  jobTitle: string | null;
-  status: EmployeeStatus;
-  hireDate: IsoDate | null;
-  terminationDate: IsoDate | null;
-  departmentId: Id | null;
-  department: { id: Id; name: string } | null;
-  managerId: Id | null;
-  manager: PersonRef | null;
-  siteId: Id | null;
-  site: { id: Id; name: string } | null;
-  userId: Id | null;
-  user: { id: Id; email: string; status: UserStatus } | null;
-  /** Assignment effective today. */
-  currentShift: EmployeeCurrentShift | null;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type CreateEmployeeRequest = {
-  employeeCode: string;
-  firstName: string;
-  lastName: string;
-  email?: string | null;
-  phone?: string | null;
-  jobTitle?: string | null;
-  departmentId?: Id | null;
-  managerId?: Id | null;
-  siteId?: Id | null;
-  hireDate?: IsoDate | null;
-  status?: EmployeeStatus;
-};
-
-export type UpdateEmployeeRequest = Partial<CreateEmployeeRequest> & {
-  terminationDate?: IsoDate | null;
-  /** Link/unlink a login. */
-  userId?: Id | null;
-};
-
-export type EmployeeListQuery = ListQuery & {
-  status?: EmployeeStatus;
-  departmentId?: Id;
-  siteId?: Id;
-  managerId?: Id;
-};
-
-export type BreakType = 'MEAL' | 'REST' | 'OTHER';
-
-export type BreakPolicy = { paidBreakTypes: BreakType[]; paidBreakMinutesCap: number | null };
-
-export type ShiftStatus = 'ACTIVE' | 'ARCHIVED';
-
-export type Shift = {
-  id: Id;
-  name: string;
-  startLocalTime: LocalTime;
-  endLocalTime: LocalTime;
-  isOvernight: boolean;
-  /** ISO weekday numbers, 1 = Monday … 7 = Sunday. */
-  workDays: number[];
-  lateGraceMinutes: number;
-  breakPolicy: BreakPolicy;
-  scheduledMinutes: number;
-  assignedEmployeeCount: number;
-  status: ShiftStatus;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type CreateShiftRequest = {
-  name: string;
-  startLocalTime: LocalTime;
-  endLocalTime: LocalTime;
-  workDays: number[];
-  lateGraceMinutes?: number;
-  breakPolicy?: BreakPolicy;
-};
-
-export type UpdateShiftRequest = Partial<CreateShiftRequest>;
-export type ShiftListQuery = ListQuery & { status?: ShiftStatus };
-
-export type ShiftAssignment = {
-  id: Id;
-  employeeId: Id;
-  shiftId: Id;
-  shift: ShiftRef;
-  effectiveFrom: IsoDate;
-  effectiveTo: IsoDate | null;
-  createdAt: IsoDateTime;
-};
-
-export type CreateShiftAssignmentRequest = {
-  shiftId: Id;
-  effectiveFrom: IsoDate;
-  effectiveTo?: IsoDate | null;
-};
+export type ShiftAssignment = Schemas['ShiftAssignment'];
+export type ShiftRef = ShiftAssignment['shift'];
+export type CreateShiftAssignmentRequest = Schemas['CreateShiftAssignmentRequest'];
 
 /* ------------------------------------------------------------------ */
 /* §6 Attendance                                                       */
 /* ------------------------------------------------------------------ */
 
-export type AttendanceState = 'NOT_STARTED' | 'WORKING' | 'ON_BREAK' | 'COMPLETED';
+export type Break = Schemas['Break'];
+export type WorkSession = Schemas['WorkSession'];
+export type AttendanceSource = WorkSession['source'];
 
-export type Break = {
-  id: Id;
-  workSessionId: Id;
-  breakType: BreakType;
-  startedAt: IsoDateTime;
-  endedAt: IsoDateTime | null;
-  durationSeconds: number | null;
-};
+export type AttendanceEvent = Schemas['AttendanceEvent'];
+export type AttendanceEventType = AttendanceEvent['eventType'];
 
-export type AttendanceSource = 'EMPLOYEE_MANUAL' | 'ADMIN_MANUAL' | 'SYSTEM';
+export type AttendanceDay = Schemas['AttendanceDay'];
+export type AttendanceDayStatus = AttendanceDay['status'];
 
-export type WorkSession = {
-  id: Id;
-  startedAt: IsoDateTime;
-  endedAt: IsoDateTime | null;
-  source: AttendanceSource;
-  siteId: Id | null;
-  voidedAt: IsoDateTime | null;
-  durationSeconds: number | null;
-  breaks: Break[];
-};
+export type CorrectionChange = Schemas['CorrectionChange'];
+export type CorrectionRequest = Schemas['CorrectionRequest'];
+export type CorrectionStatus = CorrectionRequest['status'];
 
-export type AttendanceEventType = 'CHECK_IN' | 'CHECK_OUT' | 'BREAK_START' | 'BREAK_END' | 'ADMIN_ADJUSTMENT';
+export type AttendanceDayDetail = Schemas['AttendanceDayDetail'];
 
-export type AttendanceEvent = {
-  id: Id;
-  eventType: AttendanceEventType;
-  occurredAt: IsoDateTime;
-  receivedAt: IsoDateTime;
-  clientReportedAt: IsoDateTime | null;
-  source: AttendanceSource;
-  actor: { id: Id; fullName: string } | null;
-  note: string | null;
-  metadata: unknown;
-};
+/** The totals of `day` include the running session up to `serverTime`. */
+export type AttendanceToday = Schemas['AttendanceToday'];
+export type AttendanceState = AttendanceToday['state'];
+export type AttendanceAction = AttendanceToday['allowedActions'][number];
 
-export type AttendanceDayStatus = 'IN_PROGRESS' | 'COMPLETED';
-
-export type AttendanceDay = {
-  id: Id;
-  employeeId: Id;
-  employee: {
-    id: Id;
-    employeeCode: string;
-    firstName: string;
-    lastName: string;
-    departmentId: Id | null;
-    departmentName: string | null;
-  };
-  localWorkDate: IsoDate;
-  timezone: string;
-  shift: ShiftRef | null;
-  status: AttendanceDayStatus;
-  firstCheckInAt: IsoDateTime | null;
-  lastCheckOutAt: IsoDateTime | null;
-  isLate: boolean;
-  lateMinutes: number;
-  grossWorkSeconds: number;
-  breakSeconds: number;
-  deductedBreakSeconds: number;
-  netWorkSeconds: number;
-  flaggedForReview: boolean;
-  flagReason: string | null;
-  hasAdjustments: boolean;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type AttendanceDayDetail = AttendanceDay & {
-  sessions: WorkSession[];
-  events: AttendanceEvent[];
-  corrections: CorrectionRequest[];
-};
-
-export type AttendanceAction = 'CHECK_IN' | 'CHECK_OUT' | 'BREAK_START' | 'BREAK_END';
-
-export type AttendanceToday = {
-  state: AttendanceState;
-  serverTime: IsoDateTime;
-  timezone: string;
-  localDate: IsoDate;
-  shift: (ShiftRef & { lateGraceMinutes: number }) | null;
-  /** Totals include the running session up to `serverTime`. */
-  day: AttendanceDay | null;
-  openSession: WorkSession | null;
-  openBreak: Break | null;
-  liveGrossWorkSeconds: number;
-  liveBreakSeconds: number;
-  liveNetWorkSeconds: number;
-  allowedActions: AttendanceAction[];
-};
-
-export type AttendanceSelfQuery = ListQuery & { from?: IsoDate; to?: IsoDate };
-
-export type AttendanceSummary = {
-  from: IsoDate;
-  to: IsoDate;
-  daysWorked: number;
-  lateDays: number;
-  grossWorkSeconds: number;
-  breakSeconds: number;
-  netWorkSeconds: number;
-  scheduledSeconds: number;
-  days: { localWorkDate: IsoDate; netWorkSeconds: number; isLate: boolean; status: AttendanceDayStatus }[];
-};
+export type AttendanceSelfQuery = QueryOf<'/api/v1/attendance/me'>;
+export type AttendanceSummary = Schemas['AttendanceSummary'];
 
 /** All four action endpoints require an `Idempotency-Key` header. */
-export type CheckInRequest = { clientTime?: IsoDateTime; siteId?: Id; note?: string };
-export type CheckOutRequest = { clientTime?: IsoDateTime; note?: string };
-export type BreakStartRequest = { breakType?: BreakType; clientTime?: IsoDateTime };
-export type BreakEndRequest = { clientTime?: IsoDateTime };
-
-export type AttendanceListQuery = ListQuery & {
-  from?: IsoDate;
-  to?: IsoDate;
-  employeeId?: Id;
-  departmentId?: Id;
-  siteId?: Id;
-  status?: AttendanceDayStatus;
-  isLate?: boolean;
-  flagged?: boolean;
+export type CheckInRequest = Schemas['CheckInRequest'];
+export type CheckOutRequest = Schemas['CheckOutRequest'];
+/**
+ * OpenAPI gap: `breakType` is optional for the API (default `REST`) but the document, which
+ * describes the parsed body, lists it as required.
+ */
+export type BreakStartRequest = Omit<Schemas['BreakStartRequest'], 'breakType'> & {
+  breakType?: Schemas['BreakStartRequest']['breakType'];
 };
+export type BreakEndRequest = Schemas['BreakEndRequest'];
 
-export type CorrectionChange =
-  | { type: 'ADD_SESSION'; startedAt: IsoDateTime; endedAt: IsoDateTime }
-  | { type: 'EDIT_SESSION'; workSessionId: Id; startedAt?: IsoDateTime; endedAt?: IsoDateTime }
-  | { type: 'VOID_SESSION'; workSessionId: Id }
-  | { type: 'EDIT_BREAK'; breakId: Id; startedAt?: IsoDateTime; endedAt?: IsoDateTime };
+export type AttendanceListQuery = QueryOf<'/api/v1/attendance'>;
 
-export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type AdjustmentRequest = Schemas['AttendanceAdjustmentRequest'];
+export type CreateCorrectionRequest = Schemas['CreateCorrectionRequest'];
+export type ApproveCorrectionRequest = Schemas['ApproveCorrectionRequest'];
+export type RejectCorrectionRequest = Schemas['RejectCorrectionRequest'];
 
-export type CorrectionRequest = {
-  id: Id;
-  employeeId: Id;
-  employee: { id: Id; employeeCode: string; firstName: string; lastName: string };
-  attendanceDayId: Id | null;
-  localWorkDate: IsoDate;
-  type: CorrectionChange['type'];
-  requestedChange: CorrectionChange;
-  reason: string;
-  status: CorrectionStatus;
-  requestedBy: { id: Id; fullName: string };
-  reviewedBy: { id: Id; fullName: string } | null;
-  reviewedAt: IsoDateTime | null;
-  reviewNote: string | null;
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type AdjustmentRequest = { employeeId: Id; change: CorrectionChange; reason: string };
-export type CreateCorrectionRequest = { localWorkDate: IsoDate; change: CorrectionChange; reason: string };
-export type ApproveCorrectionRequest = { note?: string };
-export type RejectCorrectionRequest = { note: string };
-
-export type CorrectionListQuery = ListQuery & {
-  /** `mine` (default, `attendance:self`) or `review` (`corrections:review`). */
-  scope?: 'mine' | 'review';
-  status?: CorrectionStatus;
-  employeeId?: Id;
-  from?: IsoDate;
-  to?: IsoDate;
-};
+/** `scope`: `mine` (default, `attendance:self`) or `review` (`corrections:review`). */
+export type CorrectionListQuery = QueryOf<'/api/v1/attendance/corrections'>;
 
 /* ------------------------------------------------------------------ */
 /* §7 Dashboard, reports, audit                                        */
 /* ------------------------------------------------------------------ */
 
-export type DashboardAttendance = {
-  scheduled: number;
-  present: number;
-  absent: number;
-  late: number;
-  onBreak: number;
-  working: number;
-  completed: number;
-  activeEmployees: number;
-};
+export type DashboardSummary = Schemas['DashboardSummary'];
+/** `null` in the summary without `attendance:read`. */
+export type DashboardAttendance = NonNullable<DashboardSummary['attendance']>;
+/** `null` in the summary without `cameras:read`. */
+export type DashboardCameras = NonNullable<DashboardSummary['cameras']>;
+/** Last 14 days. */
+export type DashboardTrendPoint = NonNullable<DashboardSummary['trend']>[number];
+/** Max 20. */
+export type DashboardException = NonNullable<DashboardSummary['exceptions']>[number];
+export type DashboardExceptionType = DashboardException['type'];
+/** `null` in the summary without `audit:read`; max 10. */
+export type DashboardActivity = NonNullable<DashboardSummary['recentActivity']>[number];
 
-export type DashboardCameras = {
-  total: number;
-  online: number;
-  offline: number;
-  error: number;
-  disabled: number;
-  pending: number;
-};
+/** `from` and `to` are required; the range is at most 92 days. Reports cannot be sorted. */
+export type ReportQuery = QueryOf<'/api/v1/reports/attendance'>;
+export type ReportFilters = Omit<ReportQuery, 'page' | 'pageSize'>;
 
-export type DashboardTrendPoint = { date: IsoDate; present: number; late: number; absent: number };
+export type AttendanceReportRow = Schemas['AttendanceReportRow'];
+export type ReportAttendanceStatus = AttendanceReportRow['status'];
+export type AttendanceReportMeta = Schemas['AttendanceReportMeta'];
+export type AttendanceReportSummary = AttendanceReportMeta['summary'];
 
-export type DashboardExceptionType = 'LATE' | 'ABSENT' | 'FLAGGED' | 'MISSING_CHECK_OUT';
+export type WorkingHoursReportRow = Schemas['WorkingHoursReportRow'];
 
-export type DashboardException = {
-  attendanceDayId: Id | null;
-  employeeId: Id;
-  employeeName: string;
-  type: DashboardExceptionType;
-  detail: string;
-};
-
-export type DashboardActivity = {
-  id: Id;
-  action: string;
-  entityType: string;
-  entityId: Id | null;
-  actorName: string | null;
-  createdAt: IsoDateTime;
-};
-
-export type DashboardSummary = {
-  date: IsoDate;
-  timezone: string;
-  generatedAt: IsoDateTime;
-  /** `null` without `attendance:read`. */
-  attendance: DashboardAttendance | null;
-  /** `null` without `cameras:read`. */
-  cameras: DashboardCameras | null;
-  /** Last 14 days. */
-  trend: DashboardTrendPoint[] | null;
-  /** Max 20. */
-  exceptions: DashboardException[] | null;
-  /** `null` without `corrections:review`. */
-  pendingCorrections: number | null;
-  /** `null` without `audit:read`; max 10. */
-  recentActivity: DashboardActivity[] | null;
-};
-
-export type ReportAttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'IN_PROGRESS';
-
-export type ReportFilters = {
-  /** Required; range max 92 days. */
-  from: IsoDate;
-  to: IsoDate;
-  employeeId?: Id;
-  departmentId?: Id;
-  siteId?: Id;
-  status?: 'PRESENT' | 'LATE' | 'ABSENT';
-};
-
-export type ReportQuery = ListQuery & ReportFilters;
-
-export type AttendanceReportRow = {
-  localWorkDate: IsoDate;
-  employeeId: Id;
-  employeeCode: string;
-  employeeName: string;
-  departmentName: string | null;
-  shiftName: string | null;
-  status: ReportAttendanceStatus;
-  firstCheckInAt: IsoDateTime | null;
-  lastCheckOutAt: IsoDateTime | null;
-  lateMinutes: number;
-  grossWorkSeconds: number;
-  breakSeconds: number;
-  netWorkSeconds: number;
-  hasAdjustments: boolean;
-};
-
-export type AttendanceReportSummary = {
-  present: number;
-  late: number;
-  absent: number;
-  totalNetWorkSeconds: number;
-};
-export type AttendanceReportMeta = PageMeta & { summary: AttendanceReportSummary };
-
-export type WorkingHoursReportRow = {
-  employeeId: Id;
-  employeeCode: string;
-  employeeName: string;
-  departmentName: string | null;
-  daysScheduled: number;
-  daysWorked: number;
-  daysAbsent: number;
-  lateDays: number;
-  grossWorkSeconds: number;
-  breakSeconds: number;
-  netWorkSeconds: number;
-  scheduledSeconds: number;
-  overtimeSeconds: number;
-  averageNetSecondsPerDay: number;
-};
-
-export type CameraHealthReportQuery = ListQuery & { from: IsoDate; to: IsoDate; siteId?: Id };
-
-export type CameraHealthReportRow = {
-  cameraId: Id;
-  cameraName: string;
-  siteName: string;
-  status: CameraStatus;
-  checks: number;
-  onlineChecks: number;
-  offlineChecks: number;
-  errorChecks: number;
-  uptimePercent: number;
-  lastHealthCheckAt: IsoDateTime | null;
-  lastOnlineAt: IsoDateTime | null;
-};
-
-export type ReportName = 'attendance' | 'working-hours' | 'camera-health';
+export type CameraHealthReportQuery = QueryOf<'/api/v1/reports/camera-health'>;
+export type CameraHealthReportRow = Schemas['CameraHealthReportRow'];
 
 /** `POST /reports/exports` → `200 text/csv` attachment. */
-export type ReportExportRequest = {
-  report: ReportName;
-  filters: Partial<ReportFilters> & { from: IsoDate; to: IsoDate };
-};
+export type ReportExportRequest = Schemas['ReportExportRequest'];
+export type ReportName = ReportExportRequest['report'];
 
-export type AuditLog = {
-  id: Id;
-  action: string;
-  entityType: string;
-  entityId: Id | null;
-  actor: { id: Id; fullName: string; email: string } | null;
-  metadata: unknown;
-  requestId: string | null;
-  ipAddress: string | null;
-  createdAt: IsoDateTime;
-};
-
-export type AuditLogQuery = ListQuery & {
-  from?: string;
-  to?: string;
-  actorUserId?: Id;
-  action?: string;
-  entityType?: string;
-  entityId?: Id;
-};
+export type AuditLog = Schemas['AuditLog'];
+export type AuditLogQuery = QueryOf<'/api/v1/audit-logs'>;
 
 /* ------------------------------------------------------------------ */
 /* §8 Cameras and streaming                                            */
 /* ------------------------------------------------------------------ */
 
-export type CameraStatus = 'PENDING' | 'CONFIGURING' | 'ONLINE' | 'OFFLINE' | 'ERROR' | 'DISABLED';
-export type CameraHealthStatus = 'ONLINE' | 'OFFLINE' | 'ERROR';
-export type CameraType = 'IP_CAMERA' | 'NVR_CHANNEL';
-export type CameraTransport = 'TCP' | 'UDP';
+export type Camera = Schemas['Camera'];
+export type CameraStatus = Camera['status'];
+export type CameraHealthStatus = NonNullable<Camera['lastHealthStatus']>;
+export type CameraType = Camera['type'];
+export type CameraTransport = NonNullable<Camera['connection']>['transport'];
 
-export type Camera = {
-  id: Id;
-  name: string;
-  description: string | null;
-  location: string | null;
-  siteId: Id;
-  site: { id: Id; name: string };
-  type: CameraType;
-  provider: 'GENERIC_RTSP';
-  status: CameraStatus;
-  lastHealthStatus: CameraHealthStatus | null;
-  lastHealthCheckAt: IsoDateTime | null;
-  lastOnlineAt: IsoDateTime | null;
-  canViewLive: boolean;
-  canManage: boolean;
-  /** Only with `cameras:manage`; never contains username/password/path/URL. */
-  connection?: { host: string; port: number; transport: CameraTransport; hasCredentials: boolean };
-  createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
-};
-
-export type CreateCameraRequest = {
-  name: string;
-  siteId: Id;
-  description?: string | null;
-  location?: string | null;
-  type?: CameraType;
-  host: string;
-  port?: number;
-  transport?: CameraTransport;
-  /** e.g. `/Streaming/Channels/101`. */
-  rtspPath: string;
-  username?: string;
-  password?: string;
-};
-
+export type CreateCameraRequest = Schemas['CreateCameraRequest'];
 /** Omitted `password` keeps the stored secret. `status` toggles disable/enable. */
-export type UpdateCameraRequest = Partial<CreateCameraRequest> & { status?: 'DISABLED' | 'PENDING' };
+export type UpdateCameraRequest = Schemas['UpdateCameraRequest'];
+export type CameraListQuery = QueryOf<'/api/v1/cameras'>;
 
-export type CameraListQuery = ListQuery & { status?: CameraStatus; siteId?: Id };
+export type CameraHealth = Schemas['CameraHealth'];
+/** `CameraHealth.recent` holds the last 20 checks. */
+export type CameraHealthCheck = CameraHealth['recent'][number];
 
-export type CameraHealthCheck = {
-  id: Id;
-  status: CameraHealthStatus;
-  source: 'SCHEDULED' | 'MANUAL_TEST' | 'GATEWAY';
-  checkedAt: IsoDateTime;
-  details: { code: string; message: string; latencyMs?: number } | null;
-};
+export type ConnectionTestResult = Schemas['ConnectionTestResult'];
+export type ConnectionTestCode = ConnectionTestResult['code'];
 
-export type CameraHealth = {
-  cameraId: Id;
-  status: CameraStatus;
-  lastHealthStatus: CameraHealthStatus | null;
-  lastHealthCheckAt: IsoDateTime | null;
-  lastOnlineAt: IsoDateTime | null;
-  /** Last 20 checks. */
-  recent: CameraHealthCheck[];
-};
+export type CameraAssignment = Schemas['CameraAssignment'];
+export type UpdateCameraAssignmentsRequest = Schemas['ReplaceCameraAssignmentsRequest'];
 
-export type ConnectionTestCode =
-  | 'OK'
-  | 'UNREACHABLE'
-  | 'TIMEOUT'
-  | 'AUTH_FAILED'
-  | 'STREAM_NOT_FOUND'
-  | 'UNSUPPORTED_CODEC'
-  | 'TARGET_NOT_ALLOWED'
-  | 'GATEWAY_UNAVAILABLE'
-  | 'UNKNOWN';
-
-export type ConnectionTestResult = {
-  ok: boolean;
-  status: CameraHealthStatus;
-  code: ConnectionTestCode;
-  message: string;
-  latencyMs: number | null;
-  checkedAt: IsoDateTime;
-};
-
-export type CameraAssignment = { userId: Id; fullName: string; email: string };
-export type UpdateCameraAssignmentsRequest = { userIds: Id[] };
-
-export type IceServer = { urls: string[]; username?: string; credential?: string };
-
-export type StreamSession = {
-  sessionId: Id;
-  cameraId: Id;
-  protocol: 'WHEP';
-  whepUrl: string;
-  token: string;
-  expiresAt: IsoDateTime;
-  iceServers: IceServer[];
-};
+export type StreamSession = Schemas['StreamSession'];
+export type IceServer = StreamSession['iceServers'][number];
 
 /* ------------------------------------------------------------------ */
 /* §9 Realtime (Socket.IO) — invalidation hints                        */
 /* ------------------------------------------------------------------ */
 
+/** Not part of the OpenAPI document (API-CONTRACT.md §9); payload members reuse its types. */
 export type RealtimeEvents = {
   'attendance.updated': {
     attendanceDayId: Id;
@@ -874,8 +341,5 @@ export type RealtimeEventName = keyof RealtimeEvents;
 /* §10 Health                                                          */
 /* ------------------------------------------------------------------ */
 
-export type HealthLive = { status: 'ok' };
-export type HealthReady = {
-  status: 'ok';
-  checks: { database: 'ok'; redis: 'ok' | 'disabled'; streaming: 'ok' | 'degraded' | 'disabled' };
-};
+export type HealthLive = Schemas['HealthLive'];
+export type HealthReady = Schemas['HealthReady'];

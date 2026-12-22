@@ -301,7 +301,13 @@ export function CameraHealthReport() {
         id: 'uptime',
         header: 'Uptime',
         align: 'right',
-        cell: (row) => (row.checks > 0 ? <strong className="font-medium tabular-nums">{row.uptimePercent.toFixed(1)}%</strong> : '—'),
+        // `uptimePercent` is null while the camera has no health checks in the period.
+        cell: (row) =>
+          row.uptimePercent === null ? (
+            '—'
+          ) : (
+            <strong className="font-medium tabular-nums">{row.uptimePercent.toFixed(1)}%</strong>
+          ),
       },
       {
         id: 'checks',
