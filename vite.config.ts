@@ -32,6 +32,10 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(root, 'src') },
   },
+  // A second dev server of the same checkout (the e2e suites start their own next to a
+  // developer's `npm run dev`) gets its own dependency cache, so the two never rewrite each
+  // other's pre-bundled dependencies.
+  cacheDir: process.env.VITE_CACHE_DIR || 'node_modules/.vite',
   server: {
     port: 5173,
     strictPort: true,
@@ -72,13 +76,17 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
+    // tests/unit: checks of the repository itself (they use Node APIs, unlike the app's tests).
+    include: ['src/**/*.test.{ts,tsx}', 'tests/unit/**/*.test.ts'],
     css: false,
-    // Every test file gets its own jsdom and its own copy of the application. One worker per
-    // core exhausts the memory of an ordinary laptop (16 workers on 8 GB ran half as fast and
-    // timed out at random), so the pool is capped; the timeouts leave room for a busy machine.
-    maxWorkers: Math.max(1, Math.min(6, availableParallelism() - 1)),
-    testTimeout: 30_000,
+    // Every test file gets its own jsdom and its own copy of the application (about 300 MB
+    // each). One worker per core exhausts the memory of an ordinary laptop — 16 workers on 8 GB
+    // ran half as fast and timed out at random — so the pool is capped. The timeouts are far
+    // above what a test needs (the slowest takes under 10 s alone) so that a machine that is
+    // busy with other work slows the suite down instead of failing it.
+    maxWorkers: Math.max(1, Math.min(4, availableParallelism() - 1)),
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     env: {
       VITE_API_BASE_URL: 'http://localhost:4000/api/v1',
       VITE_APP_NAME: 'CCTV Admin Panel',

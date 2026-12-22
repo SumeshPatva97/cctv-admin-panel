@@ -53,13 +53,18 @@ export default defineConfig({
       env: { E2E_API_PORT: String(API_PORT), E2E_WEB_ORIGIN: WEB_ORIGIN },
     },
     {
-      command: `npm run dev -- --port ${WEB_PORT} --strictPort`,
+      // --bypass-lock: another dev server of this checkout may be running on another port.
+      command: `npm run dev -- --port ${WEB_PORT} --strictPort --bypass-lock`,
       url: WEB_ORIGIN,
       reuseExistingServer: reuse,
       timeout: 120_000,
       stdout: 'ignore',
       stderr: 'pipe',
-      env: { VITE_API_BASE_URL: `${API_ORIGIN}/api/v1`, VITE_ENABLE_MOCKS: 'false' },
+      env: {
+        VITE_API_BASE_URL: `${API_ORIGIN}/api/v1`,
+        VITE_ENABLE_MOCKS: 'false',
+        VITE_CACHE_DIR: 'node_modules/.vite-e2e-real',
+      },
     },
   ],
 });

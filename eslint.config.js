@@ -50,7 +50,7 @@ export default tseslint.config(
     rules: { 'no-restricted-globals': 'off' },
   },
   {
-    files: ['*.{js,ts}', 'scripts/**/*.{js,mjs}', 'tests/**/*.ts'],
+    files: ['*.{js,ts}', 'scripts/**/*.{js,mjs}', 'tests/**/*.{ts,mjs}'],
     languageOptions: { globals: globals.node },
   },
   prettier,

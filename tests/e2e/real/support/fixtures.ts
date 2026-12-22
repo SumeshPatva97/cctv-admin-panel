@@ -74,6 +74,8 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  // Playwright requires the first argument of a fixture to be an object destructuring pattern.
+  // eslint-disable-next-line no-empty-pattern
   admin: async ({}, use) => {
     const session = await ApiSession.as('superadmin');
     await use(session);

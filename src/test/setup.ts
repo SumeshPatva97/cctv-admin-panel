@@ -15,7 +15,7 @@ beforeEach(() => installTestClock());
 // Feature routes are lazy-loaded; the first render of a route in a cold worker can take a
 // while (longer still on a busy machine), so give `findBy*` / `waitFor` far more than the 1 s
 // default. A passing assertion returns as soon as it holds, so this costs nothing.
-configure({ asyncUtilTimeout: 10_000 });
+configure({ asyncUtilTimeout: 20_000 });
 
 /* ---- jsdom gaps used by Radix UI (Select, Dialog, Tooltip) ---- */
 class ResizeObserverStub {

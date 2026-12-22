@@ -23,6 +23,15 @@ function trackErrors(page: Page): string[] {
   return errors;
 }
 
+// `E2E_NOW=<ISO instant>` starts the browser clock there (it keeps ticking) — used to prove the
+// suite does not depend on the time of day or the date it happens to run at.
+test.beforeEach(async ({ page }) => {
+  const now = process.env.E2E_NOW;
+  if (!now) return;
+  if (Number.isNaN(Date.parse(now))) throw new Error(`E2E_NOW is not an ISO 8601 timestamp: ${now}`);
+  await page.clock.install({ time: new Date(now) });
+});
+
 async function signIn(page: Page, email: string) {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
