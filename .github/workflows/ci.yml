@@ -117,6 +117,48 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # src/types/api.generated.ts must be generated from the API's current OpenAPI document. The
+  # unit test that compares the recorded hash is skipped in `verify` (cctv-api is not checked
+  # out next to this repository there), so this job is the only place where CI sees drift.
+  # It reads the `develop` branch of cctv-api: when a contract change spans both repositories,
+  # push cctv-api first (or re-run this job afterwards).
+  #
+  # Not in CI on purpose: `npm run test:e2e:real` (needs cctv-api with its dependencies, a
+  # PostgreSQL database that is wiped per run and two dev servers) and the camera suite (needs
+  # a MediaMTX gateway and ffmpeg). They are run locally — see the README.
+  api-types:
+    name: API types match the cctv-api contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the API (public repository) for its OpenAPI document
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/cctv-api
+          ref: develop
+          path: .cctv-api
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install (lockfile)
+        run: npm ci
+
+      - name: Generated API types are up to date
+        run: |
+          if ! npm run api:types:check -- .cctv-api/openapi/openapi.yaml; then
+            echo "::error title=Generated API types are stale::src/types/api.generated.ts does not match openapi/openapi.yaml of cctv-api (develop). Run 'npm run api:types', fix the TypeScript errors it reveals and commit."
+            exit 1
+          fi
+
   audit:
     name: Audit production dependencies
     runs-on: ubuntu-24.04
