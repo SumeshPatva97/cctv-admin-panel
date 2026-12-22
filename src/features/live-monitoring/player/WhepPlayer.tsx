@@ -60,8 +60,8 @@ class PlayerBinding {
     this.client?.retry();
   }
 
-  notifySessionRevoked(sessionId: string): void {
-    this.client?.notifySessionRevoked(sessionId);
+  notifySessionRevoked(sessionId: string, reason?: string): void {
+    this.client?.notifySessionRevoked(sessionId, reason);
   }
 
   notifyCameraStatus(status: string): void {
@@ -177,7 +177,7 @@ function Player({ cameraId, cameraName, active, cameraStatus, fit = 'cover', cla
   }, [shouldPlay, cameraId, binding]);
 
   useRealtimeEvent('stream.session_revoked', (payload) => {
-    if (payload.cameraId === cameraId) binding.notifySessionRevoked(payload.sessionId);
+    if (payload.cameraId === cameraId) binding.notifySessionRevoked(payload.sessionId, payload.reason);
   });
   useRealtimeEvent('camera.status_changed', (payload) => {
     if (payload.cameraId === cameraId) binding.notifyCameraStatus(payload.status);

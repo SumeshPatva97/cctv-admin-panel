@@ -242,7 +242,9 @@ describe('WHEP negotiation', () => {
         return pc as unknown as RTCPeerConnection;
       },
     });
-    await expect(transport.open(makeSession(), { signal: new AbortController().signal })).rejects.toMatchObject({
+    await expect(
+      transport.open(makeSession(), { signal: new AbortController().signal }),
+    ).rejects.toMatchObject({
       reason: 'negotiation',
     });
     expect(pcs()[0]!.closed).toBe(true);
@@ -745,9 +747,9 @@ describe('session renewal (make-before-break)', () => {
     ]);
     expect(harness.revokeSession).toHaveBeenCalledWith('session-1');
     // The viewer never left "live".
-    expect(harness.states.every((snapshot) => snapshot.status === 'live' || snapshot.status === 'loading')).toBe(
-      true,
-    );
+    expect(
+      harness.states.every((snapshot) => snapshot.status === 'live' || snapshot.status === 'loading'),
+    ).toBe(true);
 
     // The renewed session is itself renewed ~30 s before it expires.
     await advance(TTL_MS - 30_000);
@@ -832,7 +834,11 @@ describe('session renewal (make-before-break)', () => {
     const [oldPc, newPc] = pcs() as [FakePeerConnection, FakePeerConnection];
 
     oldPc.lose('disconnected');
-    expect(harness.client.getSnapshot()).toMatchObject({ status: 'loading', reconnecting: true, activeSlot: 1 });
+    expect(harness.client.getSnapshot()).toMatchObject({
+      status: 'loading',
+      reconnecting: true,
+      activeSlot: 1,
+    });
     expect(oldPc.closed).toBe(true);
 
     newPc.flowing = true;
@@ -868,6 +874,37 @@ describe('revocation', () => {
     await advance(600_000);
     expect(harness.requestSession).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('says "camera disabled" at once when that is why the session was revoked', async () => {
+    const harness = setup();
+    await startLive(harness);
+
+    harness.client.notifySessionRevoked('session-1', 'camera_disabled');
+    expect(harness.client.getSnapshot()).toMatchObject({ status: 'camera_disabled', retryAt: null });
+    expect(pcs()[0]!.closed).toBe(true);
+    await advance(600_000);
+    expect(harness.requestSession).toHaveBeenCalledTimes(1);
+
+    // Enabled again: the player asks for a new session by itself.
+    harness.client.notifyCameraStatus('PENDING');
+    expect(harness.requestSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for a new session when the old one ended because of a sign-out on another device', async () => {
+    const harness = setup();
+    await startLive(harness);
+
+    harness.client.notifySessionRevoked('session-1', 'signed_out');
+    expect(harness.status()).toBe('loading');
+    expect(pcs()[0]!.closed).toBe(true);
+    // Already revoked on the server: no revoke call, one new session request.
+    expect(harness.revokeSession).not.toHaveBeenCalled();
+    expect(harness.requestSession).toHaveBeenCalledTimes(2);
+    await advance(0);
+    pcs()[1]!.flowing = true;
+    await advance(500);
+    expect(harness.status()).toBe('live');
   });
 
   it('ignores the revocation of a session it has already replaced', async () => {
@@ -907,9 +944,10 @@ describe('token hygiene', () => {
         createPeerConnection: (config) => new FakePeerConnection(config) as unknown as RTCPeerConnection,
       });
       const session = makeSession();
-      const error: unknown = await transport
-        .open(session, { signal: new AbortController().signal })
-        .then(() => null, (reason: unknown) => reason);
+      const error: unknown = await transport.open(session, { signal: new AbortController().signal }).then(
+        () => null,
+        (reason: unknown) => reason,
+      );
 
       expect(error).toBeInstanceOf(WhepError);
       const text = `${(error as Error).message} ${(error as Error).stack} ${JSON.stringify(error)}`;

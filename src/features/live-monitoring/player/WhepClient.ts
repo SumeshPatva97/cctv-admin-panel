@@ -221,8 +221,16 @@ export class WhepClient {
     void this.begin();
   }
 
-  /** Realtime `stream.session_revoked`: stop at once if it is the session being watched. */
-  notifySessionRevoked(sessionId: string): void {
+  /**
+   * Realtime `stream.session_revoked`: stop at once if it is the session being watched.
+   * `reason` (the event's) decides what the viewer is told:
+   * - `camera_disabled` → "Camera disabled" straight away, not "Access revoked" first;
+   * - `signed_out` → this viewer signed out on ANOTHER device (the event only reaches devices
+   *   that are still signed in) and the API could not tell which login session the stream
+   *   belonged to, so it ended them all: ask for a new session instead of showing an error;
+   * - anything else → access revoked, no retry.
+   */
+  notifySessionRevoked(sessionId: string, reason?: string): void {
     if (!this.running) return;
     if (this.standby?.session.sessionId === sessionId) {
       // The replacement was revoked before it took over; the old stream runs until it expires.
@@ -241,7 +249,9 @@ export class WhepClient {
         this.revoke(standby);
         this.standby = null;
       }
-      this.fail('permission_denied', 'revoked');
+      if (reason === 'signed_out') this.retry();
+      else if (reason === 'camera_disabled') this.fail('camera_disabled', null);
+      else this.fail('permission_denied', 'revoked');
     }
   }
 
