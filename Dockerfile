@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1
 
-# Base images are pinned by version tag and digest. Bump both together (and re-run the
-# container scan) when updating.
-ARG NODE_IMAGE=node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+# Base images are pinned by version tag and digest (verified against the registry). Bump both
+# together — Dependabot proposes the update — and let CI rebuild and rescan.
+ARG NODE_IMAGE=node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0
+# Official nginx (slim: no njs/xslt/geoip/image-filter modules), run unprivileged below.
+# The former base nginxinc/nginx-unprivileged is archived upstream and no longer patched.
+ARG NGINX_IMAGE=nginx:1.30.9-alpine3.24-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
 
 # ---- build -------------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS build
@@ -25,7 +27,48 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
 RUN npm run build
 
 # ---- runtime -----------------------------------------------------------------------------
+# Only the static build output reaches this stage: no Node.js, no sources, no node_modules.
 FROM ${NGINX_IMAGE} AS runtime
+
+# Main configuration for an unprivileged nginx: no `user` directive, pid and temporary files
+# under /tmp (the only writable place when the container runs with a read-only root
+# filesystem), logs to the container's stdout/stderr without query strings.
+COPY <<'EOF' /etc/nginx/nginx.conf
+worker_processes auto;
+error_log /dev/stderr notice;
+pid /tmp/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    client_body_temp_path /tmp/client_temp;
+    proxy_temp_path       /tmp/proxy_temp;
+    fastcgi_temp_path     /tmp/fastcgi_temp;
+    uwsgi_temp_path       /tmp/uwsgi_temp;
+    scgi_temp_path        /tmp/scgi_temp;
+
+    log_format main '$remote_addr [$time_iso8601] "$request_method $uri" $status $body_bytes_sent "$http_user_agent"';
+    access_log /dev/stdout main;
+
+    sendfile on;
+    keepalive_timeout 65s;
+    server_tokens off;
+
+    include /etc/nginx/conf.d/*.conf;
+}
+EOF
+
+# `apk upgrade`: security fixes of OS packages published after the base image was built (the
+# image scan in CI gates on them). The site configuration is rendered into conf.d by the
+# entrypoint at start, as uid 101.
+RUN apk upgrade --no-cache \
+ && rm -f /etc/nginx/conf.d/default.conf \
+ && chown -R 101:101 /etc/nginx/conf.d
 
 # Origins the browser may connect to, substituted into the Content-Security-Policy when the
 # container starts: the API (https), its Socket.IO endpoint (wss) and the media gateway (WHEP).
@@ -36,6 +79,12 @@ ENV CSP_CONNECT_SRC="http://localhost:4000 ws://localhost:4000 http://localhost:
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
+LABEL org.opencontainers.image.title="cctv-admin-panel" \
+      org.opencontainers.image.description="CCTV operations + workforce attendance CRM — web application"
+
+# uid/gid of the image's "nginx" user, numeric so that orchestrators can verify non-root.
+USER 101:101
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+# The base image stops nginx with SIGQUIT (graceful: in-flight requests finish).
