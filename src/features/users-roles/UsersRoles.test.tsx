@@ -229,6 +229,25 @@ describe('users', () => {
     expect(created).toHaveTextContent('Must change password');
   });
 
+  it('shows the privilege-ceiling refusal in the form when an Admin grants Super Admin', async () => {
+    signInAs('admin');
+    const { user } = renderApp('/users-roles/users');
+    await user.click(await screen.findByRole('button', { name: 'Add user' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Add user' });
+
+    await user.type(within(drawer).getByLabelText(/^Email/), 'climber@example.test');
+    await user.type(within(drawer).getByLabelText(/^Full name/), 'Climber');
+    await user.click(within(drawer).getByRole('button', { name: 'Generate' }));
+    await user.click(within(drawer).getByRole('combobox', { name: 'Role 1' }));
+    await user.click(await screen.findByRole('option', { name: 'Super Admin' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Add user' }));
+
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      'You cannot grant or revoke the role "Super Admin" because it exceeds your own permissions',
+    );
+    expect(screen.getByRole('dialog', { name: 'Add user' })).toBeInTheDocument();
+  });
+
   it('hides management actions from read-only users', async () => {
     signInAs('auditor');
     renderApp('/users-roles/users');

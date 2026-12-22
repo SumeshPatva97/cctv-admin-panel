@@ -4,6 +4,8 @@ import { recordAudit } from '../db/seeds/audit';
 import { ROLE_IDS } from '../db/ids';
 import {
   activeSuperAdminCount,
+  hasOrgWidePermission,
+  permissionsOf,
   roles,
   serializeUser,
   sites,
@@ -70,6 +72,38 @@ function findUser(id: string | undefined): UserRow {
   return user;
 }
 
+/*
+ * Privilege ceiling (contract §10), reduced to what the mock knows: a caller can only manage
+ * users whose permissions they hold organization-wide themselves, and can only grant or revoke
+ * roles made of such permissions. Otherwise an Admin could make themselves Super Admin.
+ */
+const within = (actor: UserRow, permissions: readonly string[]) =>
+  permissions.every((permission) => hasOrgWidePermission(actor, permission));
+
+/** The user a mutation is about; 403 when they have more privileges than the caller. */
+function findManagedUser(actor: UserRow, id: string | undefined): UserRow {
+  const target = findUser(id);
+  if (!within(actor, permissionsOf(target))) {
+    throw errors.forbidden('You cannot manage a user who has more privileges than you');
+  }
+  return target;
+}
+
+/** 403 when a grant that is added or removed is for a role above the caller. */
+function assertMayChangeGrants(actor: UserRow, before: readonly RoleGrant[], after: readonly RoleGrant[]) {
+  const key = (grant: RoleGrant) => `${grant.roleId}|${grant.siteId ?? ''}`;
+  const kept = new Set(before.filter((grant) => after.some((other) => key(other) === key(grant))).map(key));
+  for (const grant of [...before, ...after]) {
+    if (kept.has(key(grant))) continue;
+    const role = roles.get(grant.roleId);
+    if (role && !within(actor, role.permissions)) {
+      throw errors.forbidden(
+        `You cannot grant or revoke the role "${role.name}" because it exceeds your own permissions`,
+      );
+    }
+  }
+}
+
 export const handlers = [
   http.get(
     apiUrl('/users'),
@@ -105,6 +139,7 @@ export const handlers = [
       const password = validator.string('password', { min: 10, max: 128 });
       const grants = parseGrants(body.roles, validator.details, true);
       validator.assert();
+      assertMayChangeGrants(actor, [], grants!);
       if (users.find((row) => row.email === email)) {
         throw errors.conflict('A user with this e-mail address already exists', [
           { path: 'email', message: 'Must be unique' },
@@ -142,13 +177,14 @@ export const handlers = [
   http.patch(
     apiUrl('/users/:userId'),
     route({ anyOf: ['users:manage'], orgWide: true }, ({ params, body, user: actor, requestId }) => {
-      const target = findUser(params.userId);
+      const target = findManagedUser(actor, params.userId);
       const validator = new Validator(body);
       const fullName =
         body.fullName === undefined ? undefined : validator.string('fullName', { min: 2, max: 120 });
       const status = validator.oneOf('status', ['ACTIVE', 'DISABLED'] as const, { optional: true });
       const grants = parseGrants(body.roles, validator.details, false);
       validator.assert();
+      if (grants) assertMayChangeGrants(actor, target.grants, grants);
 
       const isSelf = target.id === actor.id;
       if (isSelf && status === 'DISABLED') throw errors.conflict('You cannot disable your own account');
@@ -180,7 +216,7 @@ export const handlers = [
   http.post(
     apiUrl('/users/:userId/reset-password'),
     route({ anyOf: ['users:manage'], orgWide: true }, ({ params, body, user: actor, requestId }) => {
-      const target = findUser(params.userId);
+      const target = findManagedUser(actor, params.userId);
       const validator = new Validator(body);
       const newPassword = validator.string('newPassword', { min: 10, max: 128 });
       validator.assert();
@@ -193,7 +229,7 @@ export const handlers = [
   http.post(
     apiUrl('/users/:userId/reset-mfa'),
     route({ anyOf: ['users:manage'], orgWide: true }, ({ params, user: actor, requestId }) => {
-      const target = findUser(params.userId);
+      const target = findManagedUser(actor, params.userId);
       users.update(target.id, { mfaEnabled: false, pendingMfaSecret: null, updatedAt: nowIso() });
       recordAudit(actor, 'user.mfa_reset', 'user', target.id, null, requestId);
       return noContent();
@@ -203,7 +239,7 @@ export const handlers = [
   http.post(
     apiUrl('/users/:userId/revoke-sessions'),
     route({ anyOf: ['users:manage'], orgWide: true }, ({ params, user: actor, requestId }) => {
-      const target = findUser(params.userId);
+      const target = findManagedUser(actor, params.userId);
       recordAudit(actor, 'user.sessions_revoked', 'user', target.id, null, requestId);
       return noContent();
     }),

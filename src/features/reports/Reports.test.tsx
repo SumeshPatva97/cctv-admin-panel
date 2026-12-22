@@ -33,7 +33,9 @@ describe('reports — attendance', () => {
     }
     const rows = await table('Attendance report');
     expect(within(rows).getAllByRole('rowheader')).toHaveLength(25);
-    expect(screen.getByLabelText('Date range (up to 92 days): from')).toHaveValue(addCalendarDays(today(), -29));
+    expect(screen.getByLabelText('Date range (up to 92 days): from')).toHaveValue(
+      addCalendarDays(today(), -29),
+    );
   });
 
   it('filters by status including ABSENT, in the URL', async () => {
@@ -46,7 +48,9 @@ describe('reports — attendance', () => {
 
     await waitFor(() => expect(router.state.location.search).toBe('?status=ABSENT'));
     await waitFor(async () => {
-      const rows = within(await table('Attendance report')).getAllByRole('row').slice(1);
+      const rows = within(await table('Attendance report'))
+        .getAllByRole('row')
+        .slice(1);
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row).toHaveTextContent('Absent');
     });
@@ -67,8 +71,14 @@ describe('reports — attendance', () => {
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
     expect(requests).toBe(0);
     // The pickers themselves do not allow going past the limit.
-    expect(screen.getByLabelText('Date range (up to 92 days): to')).toHaveAttribute('max', addCalendarDays(from, 91));
-    expect(screen.getByLabelText('Date range (up to 92 days): from')).toHaveAttribute('min', addCalendarDays(today(), -91));
+    expect(screen.getByLabelText('Date range (up to 92 days): to')).toHaveAttribute(
+      'max',
+      addCalendarDays(from, 91),
+    );
+    expect(screen.getByLabelText('Date range (up to 92 days): from')).toHaveAttribute(
+      'min',
+      addCalendarDays(today(), -91),
+    );
   });
 
   it('accepts exactly 92 days', async () => {
@@ -99,14 +109,18 @@ describe('reports — CSV export', () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
     const blob = vi.mocked(URL.createObjectURL).mock.calls[0]![0] as Blob;
     const csv = await blob.text();
-    expect(csv.split('\r\n')[0]).toContain('localWorkDate,employeeId,employeeCode,employeeName');
+    expect(csv.split('\r\n')[0]).toContain(
+      'Date,Employee code,Employee,Department,Shift,Status,First check-in (Asia/Kolkata)',
+    );
     expect(csv).toContain(',LATE,');
   });
 
   it('explains a 422 (too many rows)', async () => {
     signInAs('admin');
     server.use(
-      http.post(apiUrl('/reports/exports'), () => apiErrorResponse(422, 'UNPROCESSABLE', 'Export exceeds 50000 rows')),
+      http.post(apiUrl('/reports/exports'), () =>
+        apiErrorResponse(422, 'UNPROCESSABLE', 'Export exceeds 50000 rows'),
+      ),
     );
     const { user } = renderApp('/reports/working-hours');
     await table('Working hours report');
@@ -114,7 +128,8 @@ describe('reports — CSV export', () => {
 
     expect(await screen.findByText('Export failed')).toBeInTheDocument();
     expect(
-      screen.getAllByText(/This export is too large \(more than 50,000 rows\)\. Shorten the date range/).length,
+      screen.getAllByText(/This export is too large \(more than 50,000 rows\)\. Shorten the date range/)
+        .length,
     ).toBeGreaterThan(0);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     // The button is usable again.
@@ -132,7 +147,9 @@ describe('reports — CSV export', () => {
     await table('Attendance report');
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
-    expect(await screen.findByText('Too many exports in a short time. Try again in 75 seconds.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Too many exports in a short time. Try again in 75 seconds.'),
+    ).toBeInTheDocument();
   });
 
   it('sends the report name of the active tab', async () => {
@@ -158,7 +175,11 @@ describe('reports — visibility by role', () => {
     const first = renderApp('/reports');
     await table('Attendance report');
     const tabs = screen.getByRole('navigation', { name: 'Reports' });
-    expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['Attendance', 'Working hours']);
+    expect(
+      within(tabs)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Attendance', 'Working hours']);
     // Managers may export.
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
     first.unmount();

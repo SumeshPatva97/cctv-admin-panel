@@ -1,3 +1,4 @@
+import { formatInTimeZone } from 'date-fns-tz';
 import { http, HttpResponse } from 'msw';
 import { calendarDaysBetween } from '@/lib/datetime';
 import type {
@@ -11,7 +12,7 @@ import { presenceRows } from '../attendance-engine';
 import { recordAudit } from '../db/seeds/audit';
 import { mockClock } from '../db/seeds/attendance';
 import { SITE_IDS } from '../db/ids';
-import { sites, type UserRow } from '../db/seeds/identity';
+import { getOrganization, sites, type UserRow } from '../db/seeds/identity';
 import { departments, employees } from '../db/seeds/workforce';
 import { apiUrl, errors, paginate, route } from '../http';
 import { employeeScope } from '../scope';
@@ -31,7 +32,9 @@ function requireRange(filters: Filters): { from: string; to: string } {
   if (details.length > 0) throw errors.validation(details);
   if (from! > to!) throw errors.validation([{ path: 'to', message: 'Must not be before "from"' }]);
   if (calendarDaysBetween(from!, to!) + 1 > MAX_RANGE_DAYS) {
-    throw errors.validation([{ path: 'to', message: `The date range cannot be longer than ${MAX_RANGE_DAYS} days` }]);
+    throw errors.validation([
+      { path: 'to', message: `The date range cannot be longer than ${MAX_RANGE_DAYS} days` },
+    ]);
   }
   return { from: from!, to: to! };
 }
@@ -70,7 +73,10 @@ function attendanceReport(user: UserRow, filters: Filters) {
       netWorkSeconds: row.day?.netWorkSeconds ?? 0,
       hasAdjustments: row.day?.hasAdjustments ?? false,
     }))
-    .sort((a, b) => b.localWorkDate.localeCompare(a.localWorkDate) || a.employeeCode.localeCompare(b.employeeCode));
+    .sort(
+      (a, b) =>
+        b.localWorkDate.localeCompare(a.localWorkDate) || a.employeeCode.localeCompare(b.employeeCode),
+    );
 
   // Summary over the whole filtered set: `present` counts every row with attendance
   // (on time, late or still in progress); `late` is the late subset.
@@ -121,7 +127,10 @@ function workingHoursReport(user: UserRow, filters: Filters): WorkingHoursReport
     total.breakSeconds += row.day?.breakSeconds ?? 0;
     total.netWorkSeconds += row.day?.netWorkSeconds ?? 0;
     // Overtime: net time beyond the scheduled length of that day's shift.
-    total.overtimeSeconds += Math.max(0, (row.day?.netWorkSeconds ?? 0) - (row.shift?.scheduledMinutes ?? 0) * 60);
+    total.overtimeSeconds += Math.max(
+      0,
+      (row.day?.netWorkSeconds ?? 0) - (row.shift?.scheduledMinutes ?? 0) * 60,
+    );
   }
   return [...byEmployee.values()]
     .filter((row) => row.daysScheduled > 0 || row.daysWorked > 0)
@@ -191,10 +200,119 @@ function csvCell(value: unknown): string {
 /** UTF-8 byte order mark, so spreadsheet applications detect the encoding. */
 const BOM = String.fromCharCode(0xfeff);
 
-function toCsv(rows: readonly object[]): string {
-  const headers = rows.length > 0 ? Object.keys(rows[0]!) : [];
-  const lines = [headers.join(','), ...rows.map((row) => headers.map((key) => csvCell((row as Record<string, unknown>)[key])).join(','))];
+function toCsv(headers: readonly string[], rows: readonly unknown[][]): string {
+  const lines = [headers, ...rows].map((row) => row.map(csvCell).join(','));
   return `${BOM}${lines.join('\r\n')}\r\n`;
+}
+
+/* The same columns, headers and cell formats as the API's export. */
+
+/** `127:25` */
+const hm = (seconds: number): string => {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+};
+/** Wall-clock time in the organization timezone (named in the column header). */
+const localStamp = (value: string | null, zone: string): string =>
+  value ? formatInTimeZone(value, zone, 'yyyy-MM-dd HH:mm') : '';
+
+function attendanceCsv(rows: readonly AttendanceReportRow[], zone: string): string {
+  return toCsv(
+    [
+      'Date',
+      'Employee code',
+      'Employee',
+      'Department',
+      'Shift',
+      'Status',
+      `First check-in (${zone})`,
+      `Last check-out (${zone})`,
+      'Late (min)',
+      'Gross work (h:mm)',
+      'Breaks (h:mm)',
+      'Net work (h:mm)',
+      'Adjusted',
+    ],
+    rows.map((row) => [
+      row.localWorkDate,
+      row.employeeCode,
+      row.employeeName,
+      row.departmentName,
+      row.shiftName,
+      row.status,
+      localStamp(row.firstCheckInAt, zone),
+      localStamp(row.lastCheckOutAt, zone),
+      row.lateMinutes,
+      hm(row.grossWorkSeconds),
+      hm(row.breakSeconds),
+      hm(row.netWorkSeconds),
+      row.hasAdjustments ? 'Yes' : 'No',
+    ]),
+  );
+}
+
+function workingHoursCsv(rows: readonly WorkingHoursReportRow[]): string {
+  return toCsv(
+    [
+      'Employee code',
+      'Employee',
+      'Department',
+      'Days scheduled',
+      'Days worked',
+      'Days absent',
+      'Late days',
+      'Gross work (h:mm)',
+      'Breaks (h:mm)',
+      'Net work (h:mm)',
+      'Scheduled (h:mm)',
+      'Overtime (h:mm)',
+      'Average net per day (h:mm)',
+    ],
+    rows.map((row) => [
+      row.employeeCode,
+      row.employeeName,
+      row.departmentName,
+      row.daysScheduled,
+      row.daysWorked,
+      row.daysAbsent,
+      row.lateDays,
+      hm(row.grossWorkSeconds),
+      hm(row.breakSeconds),
+      hm(row.netWorkSeconds),
+      hm(row.scheduledSeconds),
+      hm(row.overtimeSeconds),
+      hm(row.averageNetSecondsPerDay),
+    ]),
+  );
+}
+
+function cameraHealthCsv(rows: readonly CameraHealthReportRow[], zone: string): string {
+  return toCsv(
+    [
+      'Camera',
+      'Site',
+      'Status',
+      'Checks',
+      'Online checks',
+      'Offline checks',
+      'Error checks',
+      'Uptime (%)',
+      `Last health check (${zone})`,
+      `Last online (${zone})`,
+    ],
+    rows.map((row) => [
+      row.cameraName,
+      row.siteName,
+      row.status,
+      row.checks,
+      row.onlineChecks,
+      row.offlineChecks,
+      row.errorChecks,
+      row.uptimePercent,
+      localStamp(row.lastHealthCheckAt, zone),
+      localStamp(row.lastOnlineAt, zone),
+    ]),
+  );
 }
 
 export const handlers = [
@@ -232,20 +350,34 @@ export const handlers = [
     route({ anyOf: ['reports:export'] }, ({ body, user, permissions, requestId }) => {
       const report = body.report as ReportName;
       const filters = (body.filters ?? {}) as Filters;
+      const zone = getOrganization().timezone;
       let rows: object[];
-      if (report === 'attendance') rows = attendanceReport(user, filters).rows;
-      else if (report === 'working-hours') rows = workingHoursReport(user, filters);
-      else if (report === 'camera-health') {
+      let csv: string;
+      if (report === 'attendance') {
+        const attendance = attendanceReport(user, filters).rows;
+        rows = attendance;
+        csv = attendanceCsv(attendance, zone);
+      } else if (report === 'working-hours') {
+        const hours = workingHoursReport(user, filters);
+        rows = hours;
+        csv = workingHoursCsv(hours);
+      } else if (report === 'camera-health') {
         if (!permissions.includes('cameras:read')) throw errors.forbidden();
-        rows = cameraHealthReport(filters);
+        const health = cameraHealthReport(filters);
+        rows = health;
+        csv = cameraHealthCsv(health, zone);
       } else {
-        throw errors.validation([{ path: 'report', message: 'Must be one of: attendance, working-hours, camera-health' }]);
+        throw errors.validation([
+          { path: 'report', message: 'Must be one of: attendance, working-hours, camera-health' },
+        ]);
       }
       if (rows.length > MAX_EXPORT_ROWS) {
-        throw errors.unprocessable(`This export has more than ${MAX_EXPORT_ROWS.toLocaleString('en')} rows. Narrow the filters and try again.`);
+        throw errors.unprocessable(
+          `This export has more than ${MAX_EXPORT_ROWS.toLocaleString('en')} rows. Narrow the filters and try again.`,
+        );
       }
       recordAudit(user, 'report.exported', 'report', null, { report, rows: rows.length, filters }, requestId);
-      return new HttpResponse(toCsv(rows), {
+      return new HttpResponse(csv, {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
