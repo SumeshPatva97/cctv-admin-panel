@@ -38,6 +38,11 @@ export interface ApiClientHandlers {
   onSessionEnded?: (reason: SessionEndReason) => void;
   /** The API only allows `/auth/*` until the user fixes their account. */
   onAccessRestricted?: (restriction: AccessRestriction) => void;
+  /**
+   * A request was refused with `403 FORBIDDEN`. Usually the screen simply asked for something
+   * out of reach, but it can also mean the user's roles were changed since `me` was loaded.
+   */
+  onPermissionDenied?: () => void;
 }
 
 export interface ApiClientConfig {
@@ -192,6 +197,8 @@ export function createApiClient(config: ApiClientConfig) {
         handlers.onSessionEnded?.('revoked');
       } else if (error.code === 'PASSWORD_CHANGE_REQUIRED' || error.code === 'MFA_ENROLLMENT_REQUIRED') {
         handlers.onAccessRestricted?.(error.code as AccessRestriction);
+      } else if (error.code === 'FORBIDDEN' && !req.skipAuthRefresh) {
+        handlers.onPermissionDenied?.();
       }
 
       throw error;

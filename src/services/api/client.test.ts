@@ -245,6 +245,25 @@ describe('api client — session refresh', () => {
     expect(onSessionEnded).not.toHaveBeenCalled();
   });
 
+  it('reports 403 FORBIDDEN so the app can reload the permissions, without ending the session', async () => {
+    server.use(
+      http.get(url('/a'), () => HttpResponse.json(errorBody('FORBIDDEN'), { status: 403 })),
+      http.get(url('/b'), () => HttpResponse.json(errorBody('PASSWORD_CHANGE_REQUIRED'), { status: 403 })),
+    );
+    const onSessionEnded = vi.fn();
+    const onPermissionDenied = vi.fn();
+    const client = newClient();
+    client.setHandlers({ onSessionEnded, onPermissionDenied });
+
+    expect((await caught(client.get('/a'))).code).toBe('FORBIDDEN');
+    expect(onPermissionDenied).toHaveBeenCalledTimes(1);
+    // Other 403s have their own meaning, and the reload itself opts out.
+    await caught(client.get('/b'));
+    await caught(client.get('/a', { skipAuthRefresh: true }));
+    expect(onPermissionDenied).toHaveBeenCalledTimes(1);
+    expect(onSessionEnded).not.toHaveBeenCalled();
+  });
+
   it('never tries to refresh for INVALID_CREDENTIALS or when skipAuthRefresh is set', async () => {
     csrfEndpoint();
     let refreshCalls = 0;

@@ -6,6 +6,20 @@ import { isApiError } from '@/services/api/errors';
 import type { LoginResponse, Me } from '@/types/api';
 import { AuthContext, type AuthContextValue, type AuthState, type LoginResult } from './AuthContext';
 
+/** After a `403 FORBIDDEN`, `me` is reloaded at most this often. */
+const ACCESS_RECHECK_MS = 5_000;
+
+/** What decides the menu and the route guards. */
+function accessSignature(user: Me): string {
+  return [
+    [...user.permissions].sort().join(','),
+    user.roles
+      .map((role) => `${role.id}@${role.siteId ?? ''}`)
+      .sort()
+      .join(','),
+  ].join('|');
+}
+
 /**
  * Owns the session: loads `/auth/me` at boot, exposes login/logout, and reacts to the API
  * client reporting that the session ended (failed refresh or `SESSION_REVOKED`).
@@ -16,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
   const stateRef = useRef(state);
   const [bootAttempt, setBootAttempt] = useState(0);
+  const lastAccessCheck = useRef(0);
 
   useEffect(() => {
     stateRef.current = state;
@@ -44,6 +59,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void api
           .get<Me>('/auth/me')
           .then((user) => setState({ status: 'authenticated', user }))
+          .catch(() => undefined);
+      },
+      onPermissionDenied: () => {
+        // A role may have been edited since `me` was loaded: the API applies that on the very
+        // next request, so reload `me` and let the menu and the route guards catch up.
+        const current = stateRef.current;
+        const now = Date.now();
+        if (current.status !== 'authenticated' || now - lastAccessCheck.current < ACCESS_RECHECK_MS) return;
+        lastAccessCheck.current = now;
+        void api
+          .get<Me>('/auth/me', { skipAuthRefresh: true })
+          .then((user) => {
+            const latest = stateRef.current;
+            if (latest.status !== 'authenticated' || latest.user.id !== user.id) return;
+            if (accessSignature(latest.user) === accessSignature(user)) return;
+            setState({ status: 'authenticated', user });
+            toast.info('Your access has changed. The menu now shows what you can use.');
+          })
           .catch(() => undefined);
       },
     });
