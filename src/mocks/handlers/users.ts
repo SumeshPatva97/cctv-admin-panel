@@ -53,8 +53,8 @@ function linkEmployee(user: UserRow, employeeId: string | null) {
     const target = employees.get(employeeId);
     if (!target) throw errors.validation([{ path: 'employeeId', message: 'Unknown employee' }]);
     if (target.userId && target.userId !== user.id) {
-      throw errors.conflict('This employee is already linked to another login', [
-        { path: 'employeeId', message: 'This employee is already linked to another login' },
+      throw errors.conflict('This employee is already linked to another user', [
+        { path: 'employeeId', message: 'Already linked to another user' },
       ]);
     }
   }
@@ -106,8 +106,8 @@ export const handlers = [
       const grants = parseGrants(body.roles, validator.details, true);
       validator.assert();
       if (users.find((row) => row.email === email)) {
-        throw errors.conflict('A user with this email already exists', [
-          { path: 'email', message: 'A user with this email already exists' },
+        throw errors.conflict('A user with this e-mail address already exists', [
+          { path: 'email', message: 'Must be unique' },
         ]);
       }
       const now = nowIso();

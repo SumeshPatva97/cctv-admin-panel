@@ -258,7 +258,8 @@ function RecentDays() {
     queryKey: [...attendanceKeys.myList, 'recent', from, today],
     queryFn: ({ signal }) =>
       api.list<AttendanceDay>('/attendance/me', {
-        query: { from, to: today, pageSize: 7, sort: 'localWorkDate:desc' },
+        // Newest first is the endpoint's fixed order.
+        query: { from, to: today, pageSize: 7 },
         signal,
       }),
   });

@@ -84,7 +84,10 @@ export function noContent(): Response {
 }
 
 export interface PaginateOptions<T> {
-  /** Sort allowlist: API field → value extractor. Unknown sort fields answer 400. */
+  /**
+   * Sort allowlist: API field → value extractor. Unknown sort fields answer 400. An endpoint
+   * without an allowlist cannot be sorted: like the API, it ignores a `sort` parameter.
+   */
   sortable?: Record<string, (row: T) => string | number | null>;
   /** `field:asc|desc` applied when the request has no `sort`. */
   defaultSort?: string;
@@ -108,12 +111,15 @@ export function paginate<T>(
   }
 
   const sorted = [...rows];
-  const sort = query.get('sort') ?? options.defaultSort;
+  const sort = options.sortable ? (query.get('sort') ?? options.defaultSort) : undefined;
   if (sort) {
-    const [field = '', direction = 'asc'] = sort.split(':');
+    const [field = '', direction = 'asc', ...rest] = sort.split(':');
     const extract = options.sortable?.[field];
-    if (!extract || (direction !== 'asc' && direction !== 'desc')) {
-      details.push({ path: 'sort', message: `Unsupported sort "${sort}"` });
+    if (!extract || rest.length > 0 || (direction !== 'asc' && direction !== 'desc')) {
+      details.push({
+        path: 'sort',
+        message: `Invalid sort. Use "<field>:asc|desc" with one of: ${Object.keys(options.sortable ?? {}).join(', ')}`,
+      });
     } else {
       const factor = direction === 'desc' ? -1 : 1;
       sorted.sort((a, b) => {

@@ -40,7 +40,13 @@ export class ApiError extends Error {
     return (codes as string[]).includes(this.code);
   }
 
-  /** `details[]` entries that point at a field, as `{ path: message }`. */
+  /**
+   * `details[]` entries that point at a field, as `{ path: message }`.
+   *
+   * A `409 CONFLICT` about one field is explained by the error's own message ("A department with
+   * this name already exists"); its detail only names the field ("Must be unique"). The field
+   * gets the explanation.
+   */
   fieldErrors(): Record<string, string> {
     const out: Record<string, string> = {};
     for (const detail of this.details) {
@@ -49,6 +55,8 @@ export class ApiError extends Error {
           typeof detail.message === 'string' && detail.message ? detail.message : this.message;
       }
     }
+    const paths = Object.keys(out);
+    if (this.code === 'CONFLICT' && paths.length === 1 && this.message) out[paths[0]!] = this.message;
     return out;
   }
 }

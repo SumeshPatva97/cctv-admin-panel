@@ -34,7 +34,12 @@ describe('my attendance', () => {
     ).length;
     expect(mine).toBeGreaterThan(5);
     expect(screen.getByRole('navigation', { name: 'My attendance pagination' })).toHaveTextContent(`of ${mine}`);
-    expect(within(list).getByRole('columnheader', { name: /Date/ })).toHaveAttribute('aria-sort', 'descending');
+    // Newest first — the API's fixed order for this list (it cannot be sorted).
+    const dates = within(list)
+      .getAllByRole('link')
+      .map((link) => attendanceDays.get(link.getAttribute('href')!.split('/').pop())!.localWorkDate);
+    expect(dates).toEqual([...dates].sort().reverse());
+    expect(within(list).getByRole('columnheader', { name: /Date/ })).not.toHaveAttribute('aria-sort');
     expect(screen.getByLabelText('Date range: from')).toHaveValue(addCalendarDays(today(), -29));
   });
 

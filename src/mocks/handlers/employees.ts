@@ -97,21 +97,15 @@ function validateEmployee(body: Record<string, unknown>, existing: EmployeeRow |
     const code = fields.employeeCode.toLowerCase();
     if (employees.find((row) => row.id !== existing?.id && row.employeeCode.toLowerCase() === code)) {
       throw errors.conflict('An employee with this code already exists', [
-        { path: 'employeeCode', message: 'An employee with this code already exists' },
+        { path: 'employeeCode', message: 'Must be unique' },
       ]);
     }
   }
-  if (fields.email) {
-    if (employees.find((row) => row.id !== existing?.id && row.email === fields.email)) {
-      throw errors.conflict('An employee with this email already exists', [
-        { path: 'email', message: 'An employee with this email already exists' },
-      ]);
-    }
-  }
+  // A contact e-mail is not unique (only the employee code is): two employees may share one.
   if (fields.userId) {
     if (employees.find((row) => row.id !== existing?.id && row.userId === fields.userId)) {
       throw errors.conflict('This login is already linked to another employee', [
-        { path: 'userId', message: 'This login is already linked to another employee' },
+        { path: 'userId', message: 'Already linked to another employee' },
       ]);
     }
   }
@@ -279,8 +273,8 @@ export const handlers = [
           (assignment.effectiveTo ?? '9999-12-31') >= from,
       );
       if (overlapping) {
-        throw errors.conflict('This assignment overlaps another shift assignment for the same employee', [
-          { path: 'effectiveFrom', message: 'Overlaps an existing shift assignment' },
+        throw errors.conflict('The assignment overlaps another shift assignment of this employee', [
+          { path: 'effectiveFrom', message: 'Overlaps an existing assignment' },
         ]);
       }
       if (open) shiftAssignments.update(open.id, { effectiveTo: addCalendarDays(from, -1) });

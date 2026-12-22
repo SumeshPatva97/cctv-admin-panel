@@ -30,7 +30,7 @@ function validate(body: Record<string, unknown>, existing: DepartmentRow | null)
     departments.find((row) => row.id !== existing?.id && row.name.toLowerCase() === name.toLowerCase())
   ) {
     throw errors.conflict('A department with this name already exists', [
-      { path: 'name', message: 'A department with this name already exists' },
+      { path: 'name', message: 'Must be unique' },
     ]);
   }
   return { name, description, siteId, managerEmployeeId, status };

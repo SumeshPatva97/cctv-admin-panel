@@ -80,7 +80,7 @@ function validate(body: Record<string, unknown>, existing: ShiftRow | null) {
     shifts.find((row) => row.id !== existing?.id && row.name.toLowerCase() === name.toLowerCase())
   ) {
     throw errors.conflict('A shift with this name already exists', [
-      { path: 'name', message: 'A shift with this name already exists' },
+      { path: 'name', message: 'Must be unique' },
     ]);
   }
   return {

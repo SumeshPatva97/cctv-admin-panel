@@ -218,7 +218,7 @@ describe('users', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Add user' }));
 
     const email = within(drawer).getByLabelText(/^Email/);
-    await waitFor(() => expect(email).toHaveAccessibleDescription(/A user with this email already exists/));
+    await waitFor(() => expect(email).toHaveAccessibleDescription(/A user with this e-mail address already exists/));
 
     await user.clear(email);
     await user.type(email, 'auditor2@demo.local');

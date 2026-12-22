@@ -185,13 +185,12 @@ export const handlers = [
     route({ anyOf: ['attendance:self'] }, (context) => {
       const employee = ownEmployee(context);
       const { from, to } = dateRange(context.query, 30);
+      // Always newest first: the API has no `sort` parameter here.
       const rows = attendanceDays
         .filter((day) => day.employeeId === employee.id && day.localWorkDate >= from && day.localWorkDate <= to)
+        .sort((a, b) => b.localWorkDate.localeCompare(a.localWorkDate))
         .map((day) => serializeDay(day));
-      return paginate(rows, context.query, {
-        sortable: { localWorkDate: (day) => day.localWorkDate, netWorkSeconds: (day) => day.netWorkSeconds },
-        defaultSort: 'localWorkDate:desc',
-      });
+      return paginate(rows, context.query);
     }),
   ),
 
@@ -232,11 +231,10 @@ export const handlers = [
             (!from || row.localWorkDate >= from.slice(0, 10)) &&
             (!to || row.localWorkDate <= to.slice(0, 10)),
         )
+        // Always newest request first: the API has no `sort` parameter here.
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map(serializeCorrection);
-      return paginate(filtered, context.query, {
-        sortable: { createdAt: (row) => row.createdAt, localWorkDate: (row) => row.localWorkDate },
-        defaultSort: 'createdAt:desc',
-      });
+      return paginate(filtered, context.query);
     }),
   ),
 

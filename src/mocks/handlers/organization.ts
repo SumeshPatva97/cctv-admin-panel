@@ -90,7 +90,7 @@ export const handlers = [
       validator.assert();
       if (sites.find((site) => site.name.toLowerCase() === name!.toLowerCase())) {
         throw errors.conflict('A site with this name already exists', [
-          { path: 'name', message: 'A site with this name already exists' },
+          { path: 'name', message: 'Must be unique' },
         ]);
       }
       const now = nowIso();
@@ -135,7 +135,7 @@ export const handlers = [
         sites.find((other) => other.id !== site.id && other.name.toLowerCase() === name.toLowerCase())
       ) {
         throw errors.conflict('A site with this name already exists', [
-          { path: 'name', message: 'A site with this name already exists' },
+          { path: 'name', message: 'Must be unique' },
         ]);
       }
       if (status === 'ARCHIVED' && site.status !== 'ARCHIVED') {

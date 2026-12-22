@@ -32,7 +32,6 @@ function MyAttendanceListPage() {
     path: '/attendance/me',
     filters: ['from', 'to'],
     defaultFilters: { from: defaults.from, to: defaults.to },
-    defaultSort: 'localWorkDate:desc',
   });
   const range = checkRange(list.params.filters.from, list.params.filters.to);
 
@@ -41,7 +40,6 @@ function MyAttendanceListPage() {
       {
         id: 'date',
         header: 'Date',
-        sortField: 'localWorkDate',
         rowHeader: true,
         cell: (day) => (
           <Link to={`/me/attendance/${day.id}`} className="font-medium text-primary hover:underline">
@@ -71,7 +69,6 @@ function MyAttendanceListPage() {
       {
         id: 'net',
         header: 'Worked',
-        sortField: 'netWorkSeconds',
         align: 'right',
         cell: (day) => <span className="font-medium tabular-nums">{formatDuration(day.netWorkSeconds)}</span>,
       },
@@ -114,8 +111,6 @@ function MyAttendanceListPage() {
               isFetching={list.isRefreshing}
               error={list.query.error}
               onRetry={() => void list.query.refetch()}
-              sort={list.params.sort}
-              onSortChange={list.setSort}
               empty={
                 <EmptyState
                   compact

@@ -35,7 +35,7 @@ function findRole(id: string | undefined): RoleRow {
 function assertUniqueName(name: string, exceptId?: string) {
   if (roles.find((role) => role.id !== exceptId && role.name.toLowerCase() === name.toLowerCase())) {
     throw errors.conflict('A role with this name already exists', [
-      { path: 'name', message: 'A role with this name already exists' },
+      { path: 'name', message: 'Must be unique' },
     ]);
   }
 }

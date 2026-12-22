@@ -70,9 +70,12 @@ for (const role of Object.keys(ROLES) as SeedRole[]) {
     const errors = trackErrors(page);
     const failedCalls: string[] = [];
     page.on('response', (response) => {
-      if (response.url().startsWith(API_BASE) && response.status() >= 400) {
-        failedCalls.push(`${response.status()} ${response.request().method()} ${response.url()}`);
-      }
+      if (!response.url().startsWith(API_BASE) || response.status() < 400) return;
+      // This stack runs without a media gateway (STREAMING_ENABLED=false): the live wall asks for
+      // stream sessions and is told 503 STREAMING_UNAVAILABLE, which it shows per tile. Live video
+      // has its own suite (tests/e2e/camera-real).
+      if (response.status() === 503 && response.url().endsWith('/stream-session')) return;
+      failedCalls.push(`${response.status()} ${response.request().method()} ${response.url()}`);
     });
 
     await signIn(page, role, '/');
